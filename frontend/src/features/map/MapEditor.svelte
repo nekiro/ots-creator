@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { app } from "../../lib/state/app.svelte";
-	import { readJson, saveJson } from "../../lib/state/storage";
+	import { readJson, readPositive, saveJson, writeStored } from "../../lib/state/storage";
 	import { MapService } from "../../lib/map/data/api";
 	import { mapCommands, spriteSize } from "../../lib/map/view/commands";
 	import { loadMapData, map } from "../../lib/map/state.svelte";
@@ -74,6 +74,31 @@
 
 	function saveSides() {
 		saveJson(SIDES_KEY, sides);
+	}
+
+	// The find panel fits its results until its splitter gives it a height;
+	// it grows at the cost of the inspector below, which keeps INSPECTOR_MIN.
+	const FIND_KEY = "map:find-height";
+	const FIND_MIN = 160;
+	const INSPECTOR_MIN = 200;
+	let findHeight = $state(readPositive(FIND_KEY));
+	let right = $state<HTMLElement>();
+	let findDrag: { from: number; max: number; moved: number } | null = null;
+
+	function resizeFind(dy: number) {
+		if (!findDrag) {
+			const find = right?.querySelector<HTMLElement>(".find");
+			const inspector = right?.querySelector<HTMLElement>(".inspector");
+			const from = find?.offsetHeight ?? FIND_MIN;
+			findDrag = { from, max: from + Math.max(0, (inspector?.offsetHeight ?? 0) - INSPECTOR_MIN), moved: 0 };
+		}
+		findDrag.moved += dy;
+		findHeight = Math.round(Math.max(FIND_MIN, Math.min(findDrag.max, findDrag.from + findDrag.moved)));
+	}
+
+	function saveFind() {
+		findDrag = null;
+		writeStored(FIND_KEY, String(findHeight ?? 0));
 	}
 
 	$effect(() => {
@@ -248,10 +273,13 @@
 	</div>
 	{#if map.maps.length}
 		<Splitter vertical ondrag={(dx) => resizeSide("right", dx)} onend={saveSides} />
-		<div class="right">
+		<div class="right" bind:this={right}>
 			{#if collab.active}<SessionPanel />{/if}
 			<Minimap />
-			{#if map.findOpen}<FindPanel />{/if}
+			{#if map.findOpen}
+				<FindPanel height={findHeight} />
+				<Splitter ondrag={resizeFind} onend={saveFind} />
+			{/if}
 			<Inspector />
 		</div>
 	{/if}
@@ -297,6 +325,9 @@
 		flex: 0 1 auto;
 		max-height: 55%;
 		min-height: 160px;
+	}
+	.right :global(.find.sized) {
+		max-height: none;
 	}
 	.mapwin {
 		flex: 1;

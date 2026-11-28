@@ -12,6 +12,9 @@
 	import ItemIcon from "./ItemIcon.svelte";
 	import ItemPicker from "./ItemPicker.svelte";
 
+	/** Height chosen with the splitter below the panel; null fits the results. */
+	let { height = null }: { height?: number | null } = $props();
+
 	const KINDS = [
 		{ value: "", label: "Any item" },
 		{ value: "unique", label: "With a unique id" },
@@ -143,7 +146,7 @@
 	}
 </script>
 
-<MiniWindow title="Find on the map" class="find">
+<MiniWindow title="Find on the map" class={height ? "find sized" : "find"} style={height ? `height:${height}px` : ""}>
 	{#snippet actions()}
 		<button class="t-icon-btn" title="Close (Esc)" onclick={close}><Icon name="close" /></button>
 	{/snippet}
@@ -351,6 +354,9 @@
 		max-height: 260px;
 		overflow-y: auto;
 		padding: 2px;
+	}
+	:global(.find.sized) .results {
+		max-height: none;
 	}
 	.agent {
 		overflow: hidden;
