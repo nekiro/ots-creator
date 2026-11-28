@@ -36,6 +36,18 @@ export function followAgents(): () => void {
 				map.activeId = agent.id;
 				goTo(agent.pos, agent.id);
 				break;
+			case "results":
+				if (!agent.results) break;
+				map.mode = "map";
+				map.activeId = agent.id;
+				map.results = {
+					title: agent.results.title,
+					more: !!agent.results.more,
+					items: agent.results.items ?? [],
+					agent: true,
+				};
+				map.findOpen = true;
+				break;
 		}
 	});
 }

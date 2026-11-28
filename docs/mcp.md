@@ -24,6 +24,11 @@ Its tools cover everything a map needs, and the objects of the client:
 - **Looking:** `render_area` returns an image of an area drawn with the client's sprites,
   with a grid and coordinates; also a minimap image, a text listing of tiles, single tiles,
   find and statistics.
+- **Showing:** `show_results` lists positions in the editor's find panel with a title and
+  labels (click a row to go there), `find_items` with `show` lists the items it found
+  there, and `show_in_editor` centers the view on one position. Ask "where is the magic
+  sword?" and the answer appears as a list in the editor. These need the editor running
+  with its MCP server on.
 - **Details:** items and their attributes (action and unique ids, text, teleports,
   containers), tile flags, houses, towns, waypoints, zones, creatures and spawns.
 - **Selection:** select, copy, cut, paste, delete, move, make a brush from it, and the

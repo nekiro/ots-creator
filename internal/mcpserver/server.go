@@ -42,14 +42,17 @@ const (
 	EventData = "data"
 	// EventShow: the editor centers its view on Pos of map ID.
 	EventShow = "show"
+	// EventResults: the editor lists Results of map ID in its find panel.
+	EventResults = "results"
 )
 
 // Event tells the editor window what an agent did.
 type Event struct {
-	Kind   string          `json:"kind"`
-	ID     int             `json:"id"`
-	Change *app.MapChange  `json:"change,omitempty"`
-	Pos    *otmap.Position `json:"pos,omitempty"`
+	Kind    string          `json:"kind"`
+	ID      int             `json:"id"`
+	Change  *app.MapChange  `json:"change,omitempty"`
+	Pos     *otmap.Position `json:"pos,omitempty"`
+	Results *Results        `json:"results,omitempty"`
 }
 
 // shutdownTimeout bounds waiting for running requests when the server stops.
@@ -159,6 +162,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 	s.addSuggestTools(server)
 	s.addMaterialTools(server)
 	s.addThingTools(server)
+	s.addResultTools(server)
 	return server
 }
 
@@ -172,6 +176,8 @@ Workflow:
 3. Draw: draw (one brush), draw_batch (many brushes, one undo step) or paint_grid (a text plan of a whole area). Ground brushes add borders between grounds and walls connect by themselves.
 4. Look at the result with render_area (an image of the area), terrain_grid (exact tile positions as text) or describe_area / get_tile, and fix what is wrong (undo, draw with erase, remove_item).
 5. validate_map finds what breaks the map in game and find_path whether players can walk somewhere; save_map writes the map, nothing is written to disk before.
+
+When the user asks where something is, show the answer in the editor: find_items with show lists found items in its find panel, show_results lists any positions (creatures, problems, places you picked) with your labels, and show_in_editor centers the view on one.
 
 When the brushes do not fit the client, paint with terrain rules instead: count_grounds and learn_terrain on an area of the map in the wanted style, then paint_terrain plans of terrain classes; the borders, walls and decoration come from the sample.
 

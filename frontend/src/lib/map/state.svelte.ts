@@ -136,7 +136,8 @@ class MapState {
 	side = $state<SidePanel>("library");
 	findOpen = $state(false);
 	findPreset = $state<{ ids?: number[]; inSelection?: boolean; replace?: boolean } | null>(null);
-	results = $state.raw<{ title: string; items: FindResultRow[]; more: boolean } | null>(null);
+	/** The list of the find panel; agent: an AI agent listed it (show_results), not a search. */
+	results = $state.raw<{ title: string; items: FindResultRow[]; more: boolean; agent?: boolean } | null>(null);
 	/** Command palette: null closed, otherwise the text it opens with. */
 	command = $state<string | null>(null);
 	dialog = $state<MapDialog>(null);
