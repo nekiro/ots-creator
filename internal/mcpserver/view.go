@@ -136,6 +136,7 @@ type findArgs struct {
 	InSelection bool   `json:"inSelection,omitempty"`
 	Containers  bool   `json:"containers,omitempty" jsonschema:"also search container contents"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"most results (default 100)"`
+	Show        bool   `json:"show,omitempty" jsonschema:"also list the results in the editor's find panel for the user"`
 }
 
 func (s *Server) addViewTools(server *mcp.Server) {
@@ -231,7 +232,7 @@ func (s *Server) addViewTools(server *mcp.Server) {
 			return s.maps.Tile(id, pos)
 		})
 
-	addTool(server, "find_items", "Finds items on a map by id, name or kind (action and unique ids, containers, doors, teleports...).",
+	addTool(server, "find_items", "Finds items on a map by id, name or kind (action and unique ids, containers, doors, teleports...). With show the results are also listed in the editor's find panel, where the user clicks them to go there.",
 		func(_ context.Context, args findArgs) (any, error) {
 			id, err := s.mapID(args.MapID)
 			if err != nil {
@@ -242,7 +243,15 @@ func (s *Server) addViewTools(server *mcp.Server) {
 				return nil, err
 			}
 			query := mapedit.FindQuery{IDs: ids, Name: args.Name, Kind: args.Kind, ActionID: uint16(args.ActionID), UniqueID: uint16(args.UniqueID), InSelection: args.InSelection, Containers: args.Containers, Limit: listLimit(args.Limit)}
-			return s.maps.Find(id, query)
+			found, err := s.maps.Find(id, query)
+			if err != nil || !args.Show {
+				return found, err
+			}
+			result := findShown{FindResult: found, Shown: true}
+			if err := s.showResults(id, findResults(findTitle(args, found), found)); err != nil {
+				result.Shown, result.Warning = false, err.Error()
+			}
+			return result, nil
 		})
 
 	addTool(server, "get_statistics", "Counts of a map: tiles, items, walkable and blocking tiles, houses, towns, spawns, monsters, NPCs and more.",

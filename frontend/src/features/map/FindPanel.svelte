@@ -60,6 +60,11 @@
 	});
 
 	const results = $derived(map.results);
+	// A new list (a search or an agent's) starts before its first row.
+	$effect.pre(() => {
+		void map.results;
+		current = -1;
+	});
 	const canFind = $derived(ids.length > 0 || !!name.trim() || !!kind || !!Number(actionId) || !!Number(uniqueId));
 
 	function addId(id: number) {
@@ -215,9 +220,17 @@
 
 		{#if results}
 			<div class="m-sect">
-				{results.items.length.toLocaleString()}{results.more ? "+" : ""} found{sameLabel
-					? ` · ${sameLabel}`
-					: ""}
+				{#if results.agent}
+					<span class="agent" title="Listed by the AI agent"
+						>{results.title || "Agent"} · {results.items.length.toLocaleString()}{results.more
+							? "+"
+							: ""}</span
+					>
+				{:else}
+					{results.items.length.toLocaleString()}{results.more ? "+" : ""} found{sameLabel
+						? ` · ${sameLabel}`
+						: ""}
+				{/if}
 				<span class="grow"></span>
 				{#if results.items.length}
 					<button
@@ -338,6 +351,12 @@
 		max-height: 260px;
 		overflow-y: auto;
 		padding: 2px;
+	}
+	.agent {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		min-width: 0;
 	}
 	.rp {
 		color: var(--gold);
