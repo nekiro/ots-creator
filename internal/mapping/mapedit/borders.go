@@ -58,6 +58,51 @@ func borderPieces(mask int) []int {
 	return pieces
 }
 
+// stackedBorderScore tells whether a tile of brush self at pos gets more
+// than one piece of one border set from a neighboring ground (a strip or
+// spike too thin for any single piece of the set) and how thin it is: 0
+// when one piece is enough, else more for sides than for corners.
+func (e *Editor) stackedBorderScore(pos otmap.Position, self *GroundBrush, ground func(otmap.Position) *GroundBrush) int {
+	var around [8]*GroundBrush
+	for i, offset := range neighbors8 {
+		if neighborPos, ok := pos.Add(offset[0], offset[1], 0); ok {
+			around[i] = ground(neighborPos)
+		}
+	}
+	best := 0
+	for _, other := range around {
+		if other == nil || other.id == self.id || other.friendOf(self) || self.friendOf(other) {
+			continue
+		}
+		if block := brushTo(self, other); block == nil || block.border == nil {
+			continue
+		}
+		mask := 0
+		for j, brush := range around {
+			if brush != nil && brush.id == other.id {
+				mask |= 1 << j
+			}
+		}
+		pieces := borderPieces(mask)
+		if len(pieces) < 2 {
+			continue
+		}
+		score := 0
+		for _, piece := range pieces {
+			switch piece {
+			case edgeN, edgeE, edgeS, edgeW:
+				score += 10
+			case edgeDNW, edgeDNE, edgeDSE, edgeDSW:
+				score += 20
+			default:
+				score++
+			}
+		}
+		best = max(best, score)
+	}
+	return best
+}
+
 // diagonalSides returns the two side pieces a diagonal piece is made of
 // when its border set lacks it (edgeNone for other pieces).
 func diagonalSides(diagonal int) (first, second int) {

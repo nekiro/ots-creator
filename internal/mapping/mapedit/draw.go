@@ -417,6 +417,9 @@ func (e *Editor) drawGround(tx *Tx, req DrawRequest, area *posSet) error {
 		tile.Ground = e.newItem(brush.items.pick(e.rng))
 		painted.add(pos)
 	}
+	if e.Settings.Automagic && !req.Erase && len(painted.list) > 0 {
+		e.takeThinNeighbors(tx, brush, area, painted)
+	}
 	if e.Settings.Automagic {
 		// A painted tile lost its borders above, so it gets all of them
 		// again: comparing plans would skip a tile repainted with the
@@ -426,6 +429,60 @@ func (e *Editor) drawGround(tx *Tx, req DrawRequest, area *posSet) error {
 		}
 	}
 	return nil
+}
+
+// thinPasses bounds how far takeThinNeighbors spreads from the painted area.
+const thinPasses = 8
+
+// takeThinNeighbors paints with brush the tiles around the painted area
+// whose ground is noThin and would now need more than one piece of one
+// border set, then the tiles that this leaves thin, and so on. The thinnest
+// tiles go first and every tile is checked again right before it is taken,
+// so a tile that only looked thin next to a strip taken before stays. A
+// tile with anything but borders on it is left alone.
+func (e *Editor) takeThinNeighbors(tx *Tx, brush *GroundBrush, area, painted *posSet) {
+	ground := func(pos otmap.Position) *GroundBrush { return e.groundBrushOf(tx.Get(pos)) }
+	thinScore := func(pos otmap.Position) int {
+		if area.seen[pos] {
+			return 0
+		}
+		current := tx.Get(pos)
+		own := e.groundBrushOf(current)
+		if own == nil || own == brush || !own.noThin {
+			return 0
+		}
+		if slices.ContainsFunc(current.Items, func(item otmap.Item) bool { return !e.Brushes.isBorder(item.ID) }) {
+			return 0
+		}
+		return e.stackedBorderScore(pos, own, ground)
+	}
+	frontier := painted
+	for pass := 0; pass < thinPasses && len(frontier.list) > 0; pass++ {
+		type candidate struct {
+			pos   otmap.Position
+			score int
+		}
+		var candidates []candidate
+		for _, pos := range frontier.ring().list {
+			if score := thinScore(pos); score > 0 {
+				candidates = append(candidates, candidate{pos, score})
+			}
+		}
+		slices.SortStableFunc(candidates, func(left, right candidate) int { return right.score - left.score })
+		taken := newPosSet()
+		for _, c := range candidates {
+			if thinScore(c.pos) == 0 {
+				continue
+			}
+			tile := tx.Edit(c.pos)
+			e.cleanBorders(tile)
+			tile.Ground = e.newItem(brush.items.pick(e.rng))
+			painted.add(c.pos)
+			area.add(c.pos)
+			taken.add(c.pos)
+		}
+		frontier = taken
+	}
 }
 
 func (e *Editor) drawEraser(tx *Tx, req DrawRequest, area *posSet) {

@@ -161,6 +161,7 @@ type Brush struct {
 	ZOrder       int          `json:"zOrder,omitempty"`
 	NoRandomize  bool         `json:"noRandomize,omitempty"`
 	SoloOptional bool         `json:"soloOptional,omitempty"`
+	NoThin       bool         `json:"noThin,omitempty"`
 	Optional     *BorderRule  `json:"optional,omitempty"`
 	Borders      []BorderRule `json:"borders,omitempty"`
 

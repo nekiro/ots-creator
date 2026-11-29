@@ -80,6 +80,7 @@ type GroundBrush struct {
 	zOrder        int
 	randomize     bool
 	soloOptional  bool
+	noThin        bool // thin strips of it are taken by grounds painted next to them (takeThinNeighbors)
 	optional      *autoBorder
 	borders       []*borderBlock
 	friends       []int
@@ -394,6 +395,7 @@ func (b *Brushes) buildGround(ground *GroundBrush, material *materials.Brush, bo
 	ground.zOrder = material.ZOrder
 	ground.randomize = !material.NoRandomize && ground.items.total > 0
 	ground.soloOptional = material.SoloOptional
+	ground.noThin = material.NoThin
 	for _, chance := range material.Items {
 		b.infoFor(chance.ID).ground = ground
 	}
