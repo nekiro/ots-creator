@@ -833,3 +833,46 @@ func TestOptionalMarkOnEmptyTileIsDroppedNextToGroundWithoutOptionalBorder(t *te
 	}
 	bordersExpect(t, e, 50, 49, []uint16{bordersPiece(bordersSet2, edgeS)}, "the shore void border stays")
 }
+
+func thinEarthEditor(t *testing.T, noThin bool) *Editor {
+	t.Helper()
+	earth := bordersGround("earth", bordersDirtItem, 50, materials.BorderRule{Align: "inner", Border: 3})
+	earth.NoThin = noThin
+	e := bordersEditor(t, earth, bordersGround("cave", bordersMossItem, 10))
+	bordersField(t, e, "earth", 40, 40, 60, 60)
+	return e
+}
+
+func TestNoThinGroundStripIsTakenByPaintedGround(t *testing.T) {
+	e := thinEarthEditor(t, true)
+	bordersDraw(t, e, DrawRequest{Kind: KindGround, Name: "cave", Points: points(at(50, 50), at(50, 52))})
+	if got := e.Map.Tile(at(50, 51)).Ground.ID; got != bordersMossItem {
+		t.Errorf("earth strip between two caves has ground %d, want cave %d: it would need a north and a south piece", got, bordersMossItem)
+	}
+	bordersExpect(t, e, 50, 51, nil, "the taken strip is cave and carries no border")
+	bordersExpect(t, e, 51, 51, []uint16{bordersPiece(bordersSet3, edgeW)}, "earth east of the cave strip needs one piece and stays")
+}
+
+func TestNoThinTakesStripsLeftThinByTakenTiles(t *testing.T) {
+	e := thinEarthEditor(t, true)
+	bordersField(t, e, "cave", 45, 50, 49, 50)
+	bordersField(t, e, "cave", 45, 52, 49, 52)
+	for x := 45; x <= 49; x++ {
+		if got := e.Map.Tile(at(x, 51)).Ground.ID; got != bordersMossItem {
+			t.Errorf("tile (%d,51) of the earth strip between two cave rows has ground %d, want cave", x, got)
+		}
+	}
+	if got := e.Map.Tile(at(47, 53)).Ground.ID; got != bordersDirtItem {
+		t.Errorf("thick earth south of the caves has ground %d, want earth", got)
+	}
+}
+
+func TestThinStripStaysWithoutNoThin(t *testing.T) {
+	e := thinEarthEditor(t, false)
+	bordersDraw(t, e, DrawRequest{Kind: KindGround, Name: "cave", Points: points(at(50, 50), at(50, 52))})
+	if got := e.Map.Tile(at(50, 51)).Ground.ID; got != bordersDirtItem {
+		t.Errorf("earth strip without noThin has ground %d, want earth", got)
+	}
+	want := []uint16{bordersPiece(bordersSet3, edgeS), bordersPiece(bordersSet3, edgeN)}
+	bordersExpect(t, e, 50, 51, want, "without noThin the strip keeps both pieces, as RME does")
+}
