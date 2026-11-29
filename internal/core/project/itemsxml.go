@@ -94,11 +94,13 @@ type XMLInfo struct {
 type XMLReport struct {
 	// Edited counts entries edited in the editor, Added entries of new
 	// items, Updated entries whose mapped attributes follow changed client
-	// items and Moved entries that follow moved client items.
+	// items, Moved entries that follow moved client items and Removed
+	// entries of removed client items.
 	Edited  int `json:"edited"`
 	Added   int `json:"added"`
 	Updated int `json:"updated"`
 	Moved   int `json:"moved"`
+	Removed int `json:"removed"`
 	// Skipped counts edited entries of items the items.otb gives no
 	// server id.
 	Skipped int  `json:"skipped"`
@@ -108,7 +110,7 @@ type XMLReport struct {
 	Error string `json:"error,omitempty"`
 }
 
-func (r XMLReport) Changed() bool { return r.Edited+r.Added+r.Updated+r.Moved > 0 }
+func (r XMLReport) Changed() bool { return r.Edited+r.Added+r.Updated+r.Moved+r.Removed > 0 }
 
 // XMLItem is the items.xml entry of a client item.
 type XMLItem struct {
@@ -596,7 +598,7 @@ func (p *Project) XMLPreview() (XMLReport, error) {
 // caller holds the lock.
 func (p *Project) planXML() (itemsxml.Changes, XMLReport) {
 	var report XMLReport
-	changes := itemsxml.Changes{Items: map[uint16]*itemsxml.Item{}}
+	changes := itemsxml.Changes{Items: map[uint16]*itemsxml.Item{}, Removes: map[uint16]bool{}}
 	file := p.xml.file
 	current := func(disk uint32) uint32 {
 		if to, ok := p.moves[disk]; ok {
@@ -645,9 +647,15 @@ func (p *Project) planXML() (itemsxml.Changes, XMLReport) {
 				report.Moved++
 			}
 		}
-		planned = p.planClientItems(changes, &report)
+	}
+	removed := p.planRemovedItems(changes, &report, current)
+	if p.otb == nil {
+		planned = p.planClientItems(changes, &report, removed)
 	}
 	for disk, edited := range p.xmlEdits {
+		if removed[disk] {
+			continue
+		}
 		id := finalID(current(disk))
 		if id == 0 {
 			report.Skipped++
@@ -669,7 +677,7 @@ func (p *Project) planXML() (itemsxml.Changes, XMLReport) {
 // client ids: an entry for every new item, and the mapped attributes of the
 // items whose properties changed. Both start from the entry as edited in the
 // editor; it returns the items (ids on disk) whose edits it planned.
-func (p *Project) planClientItems(changes itemsxml.Changes, report *XMLReport) map[uint32]bool {
+func (p *Project) planClientItems(changes itemsxml.Changes, report *XMLReport, removed map[uint32]bool) map[uint32]bool {
 	planned := map[uint32]bool{}
 	mapping := p.xml.mapping
 	onDisk := invertMoves(p.moves)
@@ -684,7 +692,7 @@ func (p *Project) planClientItems(changes itemsxml.Changes, report *XMLReport) m
 			disk = original
 		}
 		base := p.baseItem(disk)
-		if base == object || disk > maxServerID {
+		if base == object || disk > maxServerID || removed[disk] {
 			continue
 		}
 		existing, _ := p.xml.file.Get(uint16(disk))
@@ -737,6 +745,53 @@ func (p *Project) planClientItems(changes itemsxml.Changes, report *XMLReport) m
 		}
 	}
 	return planned
+}
+
+// planRemovedItems drops the entries of the client items that were removed:
+// an item the files on disk have that is now gone or empty, as RemoveThings
+// leaves it. current gives the client id now of an item on disk. It returns
+// the removed items (ids on disk), whose edits are not written.
+func (p *Project) planRemovedItems(changes itemsxml.Changes, report *XMLReport, current func(uint32) uint32) map[uint32]bool {
+	removed := map[uint32]bool{}
+	for i, base := range p.base {
+		disk := thing.CategoryItem.MinID() + uint32(i)
+		if disk > maxServerID || blankThing(base) {
+			continue
+		}
+		now := current(disk)
+		if !blankThing(p.things.Get(thing.CategoryItem, now)) {
+			continue
+		}
+		removed[disk] = true
+		entry, id := p.xmlDiskEntry(disk)
+		if entry == nil {
+			continue
+		}
+		if p.otb == nil {
+			// The entry follows a moved item first: it is dropped where it moves.
+			id = 0
+			if now <= maxServerID {
+				id = uint16(now)
+			}
+		}
+		if id != 0 && !changes.Removes[id] {
+			changes.Removes[id] = true
+			report.Removed++
+		}
+	}
+	return removed
+}
+
+// blankThing tells whether a thing is missing or empty: no name, data or
+// sprites, like a new one.
+func blankThing(object *thing.Thing) bool {
+	if object == nil {
+		return true
+	}
+	if object.Name != "" || object.Description != "" || len(object.NpcSales) > 0 || object.Props != (thing.Properties{}) {
+		return false
+	}
+	return !slices.ContainsFunc(object.SpriteIDs(), func(id uint32) bool { return id != 0 })
 }
 
 func thingName(object *thing.Thing) string {

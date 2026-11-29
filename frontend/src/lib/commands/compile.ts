@@ -49,6 +49,7 @@ export function xmlParts(xml: NonNullable<CompileStats["xml"]>): string {
 		xml.added && `${xml.added} new`,
 		xml.updated && `${xml.updated} with changed attributes`,
 		xml.moved && `${xml.moved} moved`,
+		xml.removed && `${xml.removed} removed`,
 	].filter(Boolean);
 	return parts.length ? ` (${parts.join(", ")})` : "";
 }
