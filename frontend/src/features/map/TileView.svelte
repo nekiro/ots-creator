@@ -15,6 +15,7 @@
 	import Icon from "../../lib/ui/Icon.svelte";
 	import Select from "../../lib/ui/Select.svelte";
 	import ItemIcon from "./ItemIcon.svelte";
+	import ItemPicker from "./ItemPicker.svelte";
 	import {
 		ATTR_TYPE_OPTIONS,
 		CREATURE_DIRECTION_OPTIONS,
@@ -28,7 +29,8 @@
 	const inspected = $derived(map.inspect);
 	/** Selected entry: -1 ground, n items index; path into containers. */
 	let selection = $state<{ index: number; path: number[] } | null>(null);
-	let addId = $state("");
+	/** Item chosen in a picker: reset to 0 once added, so the picker is empty for the next one. */
+	let addId = $state(0);
 
 	let lastPos = "";
 	$effect(() => {
@@ -145,20 +147,18 @@
 		if (to !== from && changesDrawing(from, to)) void move(from, to);
 	}
 
-	async function addItem() {
-		const id = Number(addId);
+	async function addItem(id: number) {
+		addId = 0;
 		if (!inspected || !map.items?.has(id)) return;
 		await edit((mapId) => MapService.AddItem(mapId, inspected, id));
-		addId = "";
 	}
 
-	let contentId = $state("");
-	async function addContent() {
-		const id = Number(contentId);
+	let contentId = $state(0);
+	async function addContent(id: number) {
+		contentId = 0;
 		const itemRef = ref;
 		if (!itemRef || !map.items?.has(id)) return;
 		await edit((mapId) => MapService.AddToContainer(mapId, itemRef, id));
-		contentId = "";
 	}
 
 	function pickDest() {
@@ -279,18 +279,8 @@
 				<div class="t-label empty">Empty tile</div>
 			{/each}
 		</div>
-		<div class="row add">
-			<input
-				class="t-input grow"
-				placeholder="Add item id…"
-				bind:value={addId}
-				onkeydown={(event) => event.key === "Enter" && addItem()}
-			/>
-			{#if addId && map.items?.has(Number(addId))}<span class="t-label hint">{map.items.name(Number(addId))}</span
-				>{/if}
-			<button class="t-icon-btn" title="Add item" disabled={!map.items?.has(Number(addId))} onclick={addItem}
-				><Icon name="plus" /></button
-			>
+		<div class="add">
+			<ItemPicker bind:value={addId} placeholder="Add item: name or id…" onchange={addItem} />
 		</div>
 
 		{#if current && selection}
@@ -475,19 +465,8 @@
 							<div class="t-label empty">Empty</div>
 						{/each}
 					</div>
-					<div class="row add">
-						<input
-							class="t-input grow"
-							placeholder="Put item id…"
-							bind:value={contentId}
-							onkeydown={(event) => event.key === "Enter" && addContent()}
-						/>
-						<button
-							class="t-icon-btn"
-							title="Put into the container"
-							disabled={!map.items?.has(Number(contentId))}
-							onclick={addContent}><Icon name="plus" /></button
-						>
+					<div class="add">
+						<ItemPicker bind:value={contentId} placeholder="Put item: name or id…" onchange={addContent} />
 					</div>
 				{/if}
 				{#if selection.path.length}
@@ -809,11 +788,8 @@
 		padding: 6px;
 		text-align: center;
 	}
-	.add .hint {
-		max-width: 100px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.add :global(.ipick) {
+		width: 100%;
 	}
 	.props {
 		display: flex;
