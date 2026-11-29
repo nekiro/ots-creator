@@ -327,6 +327,9 @@ type Changes struct {
 	// Items sets the data of the items at these ids (the ids after Moves),
 	// adding the ones the file does not have.
 	Items map[uint16]*Item
+	// Removes drops the items at these ids (the ids after Moves); an id
+	// that Items sets too is set, not dropped.
+	Removes map[uint16]bool
 }
 
 // Encode returns the file with the changes applied. Elements of items that
@@ -342,6 +345,12 @@ func (f *File) Encode(changes Changes) []byte {
 	for id, item := range changes.Items {
 		pending[id] = item
 	}
+	removed := map[uint16]bool{}
+	for id := range changes.Removes {
+		if _, set := pending[id]; !set {
+			removed[id] = true
+		}
+	}
 	var pieces []piece
 	// anchors are the ends of the elements new items can follow, by the
 	// highest id of the element.
@@ -351,7 +360,7 @@ func (f *File) Encode(changes Changes) []byte {
 	}
 	var anchors []anchor
 	for _, current := range f.entries {
-		runs, changed := f.rewrite(current, changes.Moves, dropped, pending)
+		runs, changed := f.rewrite(current, changes.Moves, dropped, removed, pending)
 		highest := current.to
 		if changed && len(runs) == 0 {
 			pieces = append(pieces, f.removal(current.start, current.end))
@@ -428,15 +437,16 @@ type run struct {
 
 // rewrite returns the elements an entry becomes: runs of consecutive ids
 // sharing their data. changed is false when the entry stays as it is. It
-// takes the items it writes out of pending.
-func (f *File) rewrite(current *entry, moves map[uint16]uint16, dropped map[uint16]bool, pending map[uint16]*Item) (runs []run, changed bool) {
+// takes the items it writes out of pending; removed ids (after moves) are
+// left out.
+func (f *File) rewrite(current *entry, moves map[uint16]uint16, dropped, removed map[uint16]bool, pending map[uint16]*Item) (runs []run, changed bool) {
 	for id := uint32(current.from); id <= uint32(current.to); id++ {
 		target, moved := moves[uint16(id)]
 		if !moved {
 			target = uint16(id)
 		}
 		_, edited := pending[target]
-		if (moved && target != uint16(id)) || edited || dropped[uint16(id)] {
+		if (moved && target != uint16(id)) || edited || dropped[uint16(id)] || removed[target] {
 			changed = true
 			break
 		}
@@ -451,6 +461,9 @@ func (f *File) rewrite(current *entry, moves map[uint16]uint16, dropped map[uint
 				continue
 			}
 			target = uint16(id)
+		}
+		if removed[target] {
+			continue
 		}
 		item := current.item
 		if edited, ok := pending[target]; ok {

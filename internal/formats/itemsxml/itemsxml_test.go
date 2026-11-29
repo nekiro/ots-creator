@@ -130,6 +130,27 @@ func TestEncodeMoves(t *testing.T) {
 	}
 }
 
+func TestEncodeRemoves(t *testing.T) {
+	file := parse(t, sample)
+	// 102 splits the earth range, 2160 goes with its children, and 100 is
+	// set too, so it stays.
+	got := string(file.Encode(Changes{
+		Items:   map[uint16]*Item{100: {Name: "new void"}},
+		Removes: map[uint16]bool{100: true, 102: true, 2160: true, 3000: true},
+	}))
+	want := `<?xml version="1.0" encoding="ISO-8859-1"?>
+<items>
+	<!-- grounds -->
+	<item id="100" name="new void" />
+	<item id="101" name="earth" />
+	<item fromid="103" toid="104" name="earth" />
+</items>
+`
+	if got != want {
+		t.Fatalf("written:\n%s", got)
+	}
+}
+
 func TestLatin1(t *testing.T) {
 	file := parse(t, "<items>\n\t<item id=\"1\" name=\"caf\xe9\" />\n\t<item id=\"2\" name=\"x\" />\n</items>\n")
 	item, _ := file.Get(1)

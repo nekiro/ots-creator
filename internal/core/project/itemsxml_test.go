@@ -269,6 +269,74 @@ func TestXMLFollowsMoves(t *testing.T) {
 	}
 }
 
+func TestXMLDropsEntriesOfRemovedItems(t *testing.T) {
+	project, path := xmlProject(t)
+	sword := xmlEntry(t, project, 104)
+	sword.Item.Name = "edited sword"
+	if err := project.SetItemXML(104, sword.Item); err != nil {
+		t.Fatal(err)
+	}
+	// 105 is the last item and is deleted; 102 and 104 become empty items.
+	if err := project.RemoveThings(thing.CategoryItem, []uint32{102, 104, 105}); err != nil {
+		t.Fatal(err)
+	}
+	report := project.compileXML(t)
+	if !report.Written || report.Removed != 3 || report.Edited != 0 {
+		t.Fatalf("report %+v", report)
+	}
+	_, text := readXML(t, path)
+	want := `<?xml version="1.0" encoding="UTF-8"?>
+<items>
+	<!-- kept -->
+	<item id="100" name="void" />
+	<item id="101" name="earth" />
+	<item id="103" name="earth" />
+</items>
+`
+	if text != want {
+		t.Fatalf("written:\n%s", text)
+	}
+	// Compiled again, the empty items have no entries to drop.
+	if report := project.compileXML(t); report.Changed() {
+		t.Fatalf("report %+v", report)
+	}
+}
+
+func TestXMLKeepsEntriesWhenRemoveIsUndone(t *testing.T) {
+	project, path := xmlProject(t)
+	if err := project.RemoveThings(thing.CategoryItem, []uint32{104}); err != nil {
+		t.Fatal(err)
+	}
+	if report, _ := project.XMLPreview(); report.Removed != 1 {
+		t.Fatalf("preview %+v", report)
+	}
+	project.Undo()
+	if report := project.compileXML(t); report.Changed() {
+		t.Fatalf("report %+v", report)
+	}
+	if file, _ := readXML(t, path); !file.Has(104) {
+		t.Fatal("the entry of the restored item was dropped")
+	}
+}
+
+func TestXMLRemovedItemOnServerIDs(t *testing.T) {
+	project, _ := otbProject(t)
+	path := attachXML(t, project, `<items>
+	<item id="1100" name="void" />
+	<item id="1104" name="sword" />
+</items>
+`)
+	if err := project.RemoveThings(thing.CategoryItem, []uint32{104}); err != nil {
+		t.Fatal(err)
+	}
+	if report := project.compileXML(t); report.Removed != 1 {
+		t.Fatalf("report %+v", report)
+	}
+	if _, text := readXML(t, path); text != "<items>\n\t<item id=\"1100\" name=\"void\" />\n</items>\n" {
+		t.Fatalf("written:\n%s", text)
+	}
+}
+
 func TestXMLServerIDs(t *testing.T) {
 	project, _ := otbProject(t)
 	path := attachXML(t, project, `<items>
