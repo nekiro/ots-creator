@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toCss } from "../../lib/pixelscale";
+	import type { CreatureType } from "../../lib/map/data/api";
 	import { map } from "../../lib/map/state.svelte";
 	import { portal } from "../../lib/ui/portal";
 	import ItemIcon from "./ItemIcon.svelte";
@@ -9,7 +10,15 @@
 		placeholder = "Item name or id…",
 		width = 0,
 		onchange,
-	}: { value?: number; placeholder?: string; width?: number; onchange?: (id: number) => void } = $props();
+		oncreature,
+	}: {
+		value?: number;
+		placeholder?: string;
+		width?: number;
+		onchange?: (id: number) => void;
+		/** Set to also suggest the creatures of the library; picking one calls it. */
+		oncreature?: (creature: CreatureType) => void;
+	} = $props();
 
 	let text = $state("");
 	let open = $state(false);
@@ -21,7 +30,26 @@
 		if (!open) text = value ? String(value) : "";
 	});
 
-	const results = $derived(open && text.trim() && map.items ? map.items.search(text, 60) : []);
+	type Option = { item: number; creature?: undefined } | { item?: undefined; creature: CreatureType };
+
+	/** Library creatures whose name contains the text, those starting with it first. */
+	function creatureMatches(query: string): CreatureType[] {
+		const lower = query.trim().toLowerCase();
+		if (!oncreature || !lower || /^\d+$/.test(lower)) return [];
+		const found = (map.palette?.creatures ?? []).filter(
+			(creature): creature is CreatureType => !!creature && creature.name.toLowerCase().includes(lower),
+		);
+		const starts = (creature: CreatureType) => creature.name.toLowerCase().startsWith(lower);
+		return [...found.filter(starts), ...found.filter((creature) => !starts(creature))].slice(0, 20);
+	}
+
+	const results = $derived.by((): Option[] => {
+		if (!open || !text.trim()) return [];
+		return [
+			...creatureMatches(text).map((creature) => ({ creature })),
+			...(map.items?.search(text, 60) ?? []).map((item) => ({ item })),
+		];
+	});
 	const name = $derived(value && map.items ? map.items.name(value) : "");
 
 	function show() {
@@ -29,6 +57,14 @@
 		rect = { left: toCss(bounds.left), top: toCss(bounds.bottom), width: Math.max(toCss(bounds.width), 240) };
 		open = true;
 		active = 0;
+	}
+
+	function chooseOption(option: Option) {
+		if (option.creature) {
+			text = "";
+			open = false;
+			oncreature?.(option.creature);
+		} else choose(option.item);
 	}
 
 	function choose(id: number) {
@@ -48,7 +84,7 @@
 			active = Math.max(active - 1, 0);
 		} else if (event.key === "Enter") {
 			event.preventDefault();
-			if (results[active] !== undefined) choose(results[active]);
+			if (results[active] !== undefined) chooseOption(results[active]);
 			else if (map.items?.has(Number(text))) choose(Number(text));
 		} else if (event.key === "Escape" && open) {
 			event.stopPropagation();
@@ -83,16 +119,26 @@
 
 {#if open && results.length}
 	<div class="ipick-pop t-popup" use:portal style="left:{rect.left}px;top:{rect.top}px;width:{rect.width}px">
-		{#each results as id, i (id)}
+		{#each results as option, i (option.creature ? `c:${option.creature.name}` : option.item)}
 			<button
 				class="opt"
 				class:active={i === active}
 				onmouseenter={() => (active = i)}
-				onmousedown={(event) => (event.preventDefault(), choose(id))}
+				onmousedown={(event) => (event.preventDefault(), chooseOption(option))}
 			>
-				<ItemIcon {id} size={24} />
-				<span class="on">{map.items?.name(id)}</span>
-				<span class="oid">{id}</span>
+				{#if option.creature}
+					<ItemIcon
+						outfit={option.creature.outfit.lookItem ? 0 : option.creature.outfit.lookType}
+						id={option.creature.outfit.lookItem}
+						size={24}
+					/>
+					<span class="on">{option.creature.name}</span>
+					<span class="oid">{option.creature.npc ? "NPC" : "monster"}</span>
+				{:else}
+					<ItemIcon id={option.item} size={24} />
+					<span class="on">{map.items?.name(option.item)}</span>
+					<span class="oid">{option.item}</span>
+				{/if}
 			</button>
 		{/each}
 	</div>

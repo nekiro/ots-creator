@@ -27,7 +27,10 @@ type FindQuery struct {
 	// Creatures also lists the monsters and NPCs whose name contains Name;
 	// only a plain name search (no IDs, Kind, ActionID or UniqueID) finds them.
 	Creatures bool `json:"creatures"`
-	Limit     int  `json:"limit"`
+	// CreatureNames are monsters and NPCs to find by their whole name (any
+	// case), next to the items of IDs; with no IDs no item is listed.
+	CreatureNames []string `json:"creatureNames"`
+	Limit         int      `json:"limit"`
 }
 
 type FindResult struct {
@@ -46,8 +49,20 @@ func (e *Editor) Find(query FindQuery) ([]FindResult, bool) {
 		limit = defaultFindLimit
 	}
 	lowerName := strings.ToLower(strings.TrimSpace(query.Name))
-	findCreatures := query.Creatures && lowerName != "" && len(query.IDs) == 0 &&
-		query.Kind == "" && query.ActionID == 0 && query.UniqueID == 0
+	itemsOnly := query.Kind != "" || query.ActionID != 0 || query.UniqueID != 0
+	byCreatureName := len(query.CreatureNames) > 0
+	findCreatures := !itemsOnly && (byCreatureName ||
+		(query.Creatures && lowerName != "" && len(query.IDs) == 0))
+	// Picked creatures alone list no item: an empty query matches every item.
+	findItems := !byCreatureName || len(query.IDs) > 0 || itemsOnly
+	matchCreature := func(name string) bool {
+		if byCreatureName {
+			return slices.ContainsFunc(query.CreatureNames, func(wanted string) bool {
+				return strings.EqualFold(strings.TrimSpace(wanted), name)
+			})
+		}
+		return strings.Contains(strings.ToLower(name), lowerName)
+	}
 	var results []FindResult
 	more := false
 	visit := func(pos otmap.Position, tile *otmap.Tile) {
@@ -56,7 +71,7 @@ func (e *Editor) Find(query FindQuery) ([]FindResult, bool) {
 		}
 		if findCreatures {
 			for _, creature := range tile.Creatures() {
-				if !strings.Contains(strings.ToLower(creature.Name), lowerName) {
+				if !matchCreature(creature.Name) {
 					continue
 				}
 				detail := "monster"
@@ -69,6 +84,9 @@ func (e *Editor) Find(query FindQuery) ([]FindResult, bool) {
 					return
 				}
 			}
+		}
+		if !findItems {
+			return
 		}
 		if query.Kind == "duplicate" {
 			if duplicate, found := firstDuplicate(tile.Items); found {
