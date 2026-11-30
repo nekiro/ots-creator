@@ -117,6 +117,30 @@ func TestFindByNameListsCreaturesWhenAsked(t *testing.T) {
 	}
 }
 
+func TestFindByCreatureNamesMatchesWholeNames(t *testing.T) {
+	e := testEditor(t)
+	e.Map.SetTile(at(1, 1), &otmap.Tile{
+		Ground: otmap.Item{ID: sandID},
+		Items:  []otmap.Item{{ID: stoneID}},
+		Ext:    &otmap.TileExt{Creatures: []otmap.Creature{{Name: "Rat"}, {Name: "Cave Rat"}}},
+	})
+
+	found, _ := e.Find(FindQuery{CreatureNames: []string{"rat"}})
+	want := []FindResult{{Pos: at(1, 1), Name: "Rat", Detail: "monster", Creature: true}}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("Find(creature names rat) = %+v, want only the Rat: no Cave Rat and no item", found)
+	}
+
+	found, _ = e.Find(FindQuery{CreatureNames: []string{"Cave Rat"}, IDs: []uint16{stoneID}})
+	want = []FindResult{
+		{Pos: at(1, 1), Name: "Cave Rat", Detail: "monster", Creature: true},
+		{Pos: at(1, 1), ID: stoneID, Name: "item"},
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("Find(creature names Cave Rat, ids stone) = %+v, want the Cave Rat and the stone", found)
+	}
+}
+
 func TestFindByNameSkipsUnknownItems(t *testing.T) {
 	e := testEditor(t)
 	toolsPut(e, at(1, 1), 0, otmap.Item{ID: 9999})
