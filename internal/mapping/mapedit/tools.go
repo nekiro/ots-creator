@@ -24,7 +24,10 @@ type FindQuery struct {
 	UniqueID    uint16 `json:"uniqueId"`
 	InSelection bool   `json:"inSelection"`
 	Containers  bool   `json:"containers"`
-	Limit       int    `json:"limit"`
+	// Creatures also lists the monsters and NPCs whose name contains Name;
+	// only a plain name search (no IDs, Kind, ActionID or UniqueID) finds them.
+	Creatures bool `json:"creatures"`
+	Limit     int  `json:"limit"`
 }
 
 type FindResult struct {
@@ -33,6 +36,8 @@ type FindResult struct {
 	Name string         `json:"name"`
 	// Detail is the matched attribute ("aid 1000").
 	Detail string `json:"detail"`
+	// Creature tells a found monster or NPC (ID is then 0).
+	Creature bool `json:"creature,omitempty"`
 }
 
 func (e *Editor) Find(query FindQuery) ([]FindResult, bool) {
@@ -41,11 +46,29 @@ func (e *Editor) Find(query FindQuery) ([]FindResult, bool) {
 		limit = defaultFindLimit
 	}
 	lowerName := strings.ToLower(strings.TrimSpace(query.Name))
+	findCreatures := query.Creatures && lowerName != "" && len(query.IDs) == 0 &&
+		query.Kind == "" && query.ActionID == 0 && query.UniqueID == 0
 	var results []FindResult
 	more := false
 	visit := func(pos otmap.Position, tile *otmap.Tile) {
 		if more {
 			return
+		}
+		if findCreatures {
+			for _, creature := range tile.Creatures() {
+				if !strings.Contains(strings.ToLower(creature.Name), lowerName) {
+					continue
+				}
+				detail := "monster"
+				if creature.NPC {
+					detail = "NPC"
+				}
+				results = append(results, FindResult{Pos: pos, Name: creature.Name, Detail: detail, Creature: true})
+				if len(results) >= limit {
+					more = true
+					return
+				}
+			}
 		}
 		if query.Kind == "duplicate" {
 			if duplicate, found := firstDuplicate(tile.Items); found {

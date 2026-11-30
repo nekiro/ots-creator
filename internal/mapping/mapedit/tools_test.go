@@ -84,6 +84,39 @@ func TestFindByNameIsCaseInsensitiveTrimmedSubstring(t *testing.T) {
 	}
 }
 
+func TestFindByNameListsCreaturesWhenAsked(t *testing.T) {
+	e := testEditor(t)
+	e.Items.Get(stoneID).Name = "rat stone"
+	e.Map.SetTile(at(1, 1), &otmap.Tile{
+		Ground: otmap.Item{ID: sandID},
+		Items:  []otmap.Item{{ID: stoneID}},
+		Ext: &otmap.TileExt{Creatures: []otmap.Creature{
+			{Name: "Cave Rat"},
+			{Name: "Ratty", NPC: true},
+			{Name: "Wolf"},
+		}},
+	})
+
+	found, _ := e.Find(FindQuery{Name: "RAT", Creatures: true})
+	want := []FindResult{
+		{Pos: at(1, 1), Name: "Cave Rat", Detail: "monster", Creature: true},
+		{Pos: at(1, 1), Name: "Ratty", Detail: "NPC", Creature: true},
+		{Pos: at(1, 1), ID: stoneID, Name: "rat stone"},
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("Find(name RAT, creatures) = %+v, want the two rat creatures and the rat stone", found)
+	}
+
+	found, _ = e.Find(FindQuery{Name: "rat"})
+	if len(found) != 1 || found[0].Creature {
+		t.Fatalf("Find(name rat) = %+v, want only the stone: creatures were not asked for", found)
+	}
+	found, _ = e.Find(FindQuery{Name: "rat", Kind: "container", Creatures: true})
+	if len(found) != 0 {
+		t.Fatalf("Find(name rat, kind container, creatures) = %+v, want nothing: a kind limits it to items", found)
+	}
+}
+
 func TestFindByNameSkipsUnknownItems(t *testing.T) {
 	e := testEditor(t)
 	toolsPut(e, at(1, 1), 0, otmap.Item{ID: 9999})
