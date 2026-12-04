@@ -151,7 +151,7 @@ func xmlCreature(data []byte) *CreatureType {
 		}
 		creature.Outfit = Outfit{
 			LookType: node.U16("type"), Head: uint8(node.Int("head")), Body: uint8(node.Int("body")),
-			Legs: uint8(node.Int("legs")), Feet: uint8(node.Int("feet")), Addons: uint8(node.Int("addons")),
+			Legs: uint8(node.Int("legs")), Feet: uint8(node.Int("feet")), Addons: lookAddons(node.Str("addons")),
 			Mount: node.U16("mount"), LookItem: node.U16("typeex"),
 		}
 	}
@@ -248,4 +248,21 @@ func AutoTilesets(db *otitems.DB) []*Tileset {
 		}
 	})
 	return slices.DeleteFunc(sets, func(tileset *Tileset) bool { return len(tileset.Raw) == 0 })
+}
+
+// lookAddons reads the addons of a look: a comma list of addon numbers
+// ("1,2,4") or, without a comma, the bitmask most servers store (3 is
+// addons 1 and 2).
+func lookAddons(value string) uint8 {
+	if !strings.Contains(value, ",") {
+		mask, _ := strconv.Atoi(strings.TrimSpace(value))
+		return uint8(mask)
+	}
+	var mask uint8
+	for part := range strings.SplitSeq(value, ",") {
+		if addon, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && addon >= 1 && addon <= 8 {
+			mask |= 1 << (addon - 1)
+		}
+	}
+	return mask
 }
