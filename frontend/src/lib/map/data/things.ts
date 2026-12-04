@@ -173,7 +173,9 @@ export class ThingDrawer {
 				drawItem(creature.lookItem, 0, x, y, z, screenX, screenY, shade, shade, shade, alpha, 0);
 				return;
 			}
-			if (!creature.lookType) {
+			// No outfit, or one the client does not have: a marker shows where
+			// the creature stands.
+			const drawMarker = () => {
 				const color = creature.npc ? COLORS.unknownNpc : COLORS.unknownMonster;
 				this.batch.rect(screenX + tilePx * 0.25, screenY + tilePx * 0.25, tilePx * 0.5, tilePx * 0.5, [
 					color[0],
@@ -181,6 +183,9 @@ export class ThingDrawer {
 					color[2],
 					color[3] * alpha,
 				]);
+			};
+			if (!creature.lookType) {
+				drawMarker();
 				return;
 			}
 			const look = scene.looks.outfits.get(creature.lookType);
@@ -188,7 +193,10 @@ export class ThingDrawer {
 				status.pending = true;
 				return;
 			}
-			if (!look) return;
+			if (!look) {
+				drawMarker();
+				return;
+			}
 			const direction = Math.min(creature.dir, look.patternX - 1);
 			let mounted = 0;
 			let outfitX = screenX - look.offsetX * scale;

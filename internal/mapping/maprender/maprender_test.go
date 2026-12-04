@@ -135,6 +135,38 @@ func TestMarkedItems(t *testing.T) {
 	}
 }
 
+func TestCreatureWithoutOutfitMarker(t *testing.T) {
+	scene := testScene(t)
+	scene.Map.SetTile(otmap.Position{X: 3, Y: 2, Z: 7}, &otmap.Tile{
+		Ext: &otmap.TileExt{Creatures: []otmap.Creature{{Name: "Ghost"}, {Name: "Nobody", NPC: true}}},
+	})
+	// "Ghost" has an outfit the client does not have, "Nobody" none at all.
+	scene.Outfit = func(name string) materials.Outfit {
+		if name == "Ghost" {
+			return materials.Outfit{LookType: 999}
+		}
+		return materials.Outfit{}
+	}
+	keys := []otmap.ChunkKey{otmap.MakeKey(0, 0, 7)}
+	parts, _, err := BuildGeometryParts(scene, keys, GeometryOptions{ViewFlags: ViewCreatures}, false)
+	if err != nil || len(parts) != 1 {
+		t.Fatalf("parts %d, %v", len(parts), err)
+	}
+	part := parts[0]
+	quads := part[24 : 24+binary.LittleEndian.Uint32(part[4:])*16]
+	// Ground, the item marker, then one marker per creature.
+	if len(quads) != 4*16 {
+		t.Fatalf("%d quads", len(quads)/16)
+	}
+	monster, npc := quads[32:48], quads[48:64]
+	if sprite := binary.LittleEndian.Uint32(monster[4:]); sprite&spriteRect == 0 || monster[8] != unitByte(unknownCreatureColor.red) {
+		t.Fatalf("monster marker %v", monster)
+	}
+	if sprite := binary.LittleEndian.Uint32(npc[4:]); sprite&spriteRect == 0 || npc[10] != unitByte(unknownNPCColor.blue) {
+		t.Fatalf("npc marker %v", npc)
+	}
+}
+
 // spritePixels gives sprite 7 fully opaque and every other sprite opaque
 // only in the 4x4 square from (20, 4).
 func spritePixels(id uint32) ([]byte, error) {
