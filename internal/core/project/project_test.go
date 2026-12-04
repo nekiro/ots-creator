@@ -339,6 +339,10 @@ func TestThumbnailPos(t *testing.T) {
 	if addons := ThumbnailPos(o).Addons; len(addons) != 2 || addons[0] != 1 || addons[1] != 2 {
 		t.Fatalf("outfit thumbnail addons %v", addons)
 	}
+	o.Group(thing.FrameGroupDefault).PatternY = 5
+	if addons := ThumbnailPos(o).Addons; len(addons) != 4 || addons[0] != 1 || addons[3] != 4 {
+		t.Fatalf("outfit thumbnail of four addons %v", addons)
+	}
 	if pos := ThumbnailPos(thing.New(100, thing.CategoryItem)); pos.PatternX != 0 || !pos.AllLayers {
 		t.Fatalf("item thumbnail %+v", pos)
 	}

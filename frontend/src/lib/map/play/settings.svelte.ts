@@ -11,7 +11,7 @@ export interface PlayerSettings {
 	body: number;
 	legs: number;
 	feet: number;
-	/** Addon bits: 1 first, 2 second. */
+	/** Addon mask: addon n is bit 1 << (n - 1); how many exist depends on the looktype. */
 	addons: number;
 	mount: number;
 	mounted: boolean;

@@ -41,6 +41,12 @@ func (p *Project) SetGroupPixels(category thing.Category, id uint32, groupIndex 
 // frame groups the first frame becomes the idle group and the others the
 // walking group, unless the thing already splits its frames another way.
 func (p *Project) ImportSheet(category thing.Category, id uint32, img *image.NRGBA) error {
+	return p.ImportSheetAs(category, id, img, imaging.LayoutHint{})
+}
+
+// ImportSheetAs is ImportSheet with the pattern counts of hint taken as
+// given instead of guessed.
+func (p *Project) ImportSheetAs(category thing.Category, id uint32, img *image.NRGBA, hint imaging.LayoutHint) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	current := p.things.Get(category, id)
@@ -48,7 +54,7 @@ func (p *Project) ImportSheet(category thing.Category, id uint32, img *image.NRG
 		return fmt.Errorf("%s %d does not exist", category, id)
 	}
 	size := p.features.SpriteSize
-	merged, err := imaging.InferLayout(img, category, current, size)
+	merged, err := imaging.InferLayoutAs(img, category, current, size, hint)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/nekiro/ots-creator/internal/core/imaging"
 	"github.com/nekiro/ots-creator/internal/core/project"
 	"github.com/nekiro/ots-creator/internal/core/thing"
+	"github.com/nekiro/ots-creator/internal/formats/obd"
 	"github.com/nekiro/ots-creator/internal/fsutil"
 )
 
@@ -141,11 +142,34 @@ func renderSheet(proj *project.Project, category thing.Category, id uint32, grou
 // the given frame group replaces that group's sprites; any other sheet
 // sets the layout from the image (see project.ImportSheet).
 func (ts *ThingService) ImportSheet(category thing.Category, id uint32, group int, path string) error {
+	return ts.ImportSheetAs(category, id, group, path, imaging.LayoutHint{})
+}
+
+// ImportSheetAs is ImportSheet with the pattern counts of hint taken as
+// given: a sheet that does not have them in the current layout sets the
+// layout, with these counts.
+func (ts *ThingService) ImportSheetAs(category thing.Category, id uint32, group int, path string, hint imaging.LayoutHint) error {
 	img, err := imaging.Load(path)
 	if err != nil {
 		return err
 	}
-	return ts.importSheet(category, id, group, img)
+	return ts.importSheet(category, id, group, img, hint)
+}
+
+// ImportPatterns copies pattern Y rows into a thing, from an object file
+// (.otobj or .obd) or, without a file, from the thing from of the client;
+// see project.ImportPatterns.
+func (ts *ThingService) ImportPatterns(category thing.Category, id uint32, file string, from uint32, fromY, toY []int) error {
+	return ts.editAll(func(proj *project.Project) error {
+		var source *obd.Data
+		if file != "" {
+			var err error
+			if source, err = readObject(file); err != nil {
+				return err
+			}
+		}
+		return proj.ImportPatterns(category, id, source, from, fromY, toY)
+	})
 }
 
 func (ts *ThingService) PasteSheet(category thing.Category, id uint32, group int, data []byte) error {
@@ -153,10 +177,10 @@ func (ts *ThingService) PasteSheet(category thing.Category, id uint32, group int
 	if err != nil {
 		return fmt.Errorf("clipboard image: %w", err)
 	}
-	return ts.importSheet(category, id, group, img)
+	return ts.importSheet(category, id, group, img, imaging.LayoutHint{})
 }
 
-func (ts *ThingService) importSheet(category thing.Category, id uint32, group int, img *image.NRGBA) error {
+func (ts *ThingService) importSheet(category thing.Category, id uint32, group int, img *image.NRGBA, hint imaging.LayoutHint) error {
 	return ts.editAll(func(proj *project.Project) error {
 		found, err := proj.Thing(category, id)
 		if err != nil {
@@ -167,8 +191,8 @@ func (ts *ThingService) importSheet(category thing.Category, id uint32, group in
 		}
 		frameGroup := found.FrameGroups[group]
 		width, height := frameGroup.SheetSize(proj.SpriteSize())
-		if width != img.Rect.Dx() || height != img.Rect.Dy() {
-			return proj.ImportSheet(category, id, img)
+		if width != img.Rect.Dx() || height != img.Rect.Dy() || (hint.PatternY != 0 && hint.PatternY != int(frameGroup.PatternY)) || (hint.PatternZ != 0 && hint.PatternZ != int(frameGroup.PatternZ)) {
+			return proj.ImportSheetAs(category, id, img, hint)
 		}
 		pixels, err := imaging.SliceSheet(img, frameGroup, proj.SpriteSize())
 		if err != nil {

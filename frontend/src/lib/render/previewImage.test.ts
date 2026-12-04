@@ -41,8 +41,7 @@ function input(change: Partial<PreviewImageInput>): PreviewImageInput {
 		pos: { layer: 0, x: 0, y: 0, z: 0, frame: 0 },
 		isOutfit: false,
 		mount: false,
-		addon1: false,
-		addon2: false,
+		addons: 0,
 		colors: null,
 		get,
 		...change,
@@ -68,6 +67,21 @@ describe("renderPreviewImage", () => {
 		);
 		expect(image.data[0]).toBe(6);
 		expect(riderOffset).toEqual([0, 0]);
+	});
+
+	it("draws the addon rows of the mask over the outfit", () => {
+		const outfit = group({ patternY: 5, sprites: [1, 2, 3, 4, 5] });
+		const top = (addons: number, isOutfit = true) =>
+			renderPreviewImage(input({ frameGroup: outfit, isOutfit, addons })).image.data[0];
+		expect(top(0)).toBe(1);
+		expect(top(1)).toBe(2);
+		expect(top(4)).toBe(4);
+		expect(top(8)).toBe(5);
+		expect(top(5)).toBe(4);
+		expect(top(15)).toBe(5);
+		// Bits the sprite has no row for are ignored.
+		expect(top(16)).toBe(1);
+		expect(top(15, false)).toBe(1);
 	});
 
 	it("draws the mounted pattern on the mount, bottom-right aligned", () => {
