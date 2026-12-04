@@ -1,7 +1,7 @@
 import type { FrameGroup } from "../api";
 import { compose, stackBottomRight, type PixelSource } from "./compose";
 import type { TexturePos } from "./layout";
-import type { OutfitColors } from "./outfit";
+import { addonRows, type OutfitColors } from "./outfit";
 
 export interface PreviewImageInput {
 	frameGroup: FrameGroup;
@@ -10,8 +10,8 @@ export interface PreviewImageInput {
 	pos: TexturePos;
 	isOutfit: boolean;
 	mount: boolean;
-	addon1: boolean;
-	addon2: boolean;
+	/** Addon mask: addon n is bit 1 << (n - 1), drawn from pattern row n. */
+	addons: number;
 	colors: OutfitColors | null;
 	get: PixelSource;
 }
@@ -23,7 +23,7 @@ export function mountedPattern(frameGroup: FrameGroup, isOutfit: boolean, mount:
 
 export function renderPreviewImage(input: PreviewImageInput): { image: ImageData; riderOffset: [number, number] } {
 	const { frameGroup, mountGroup, size, pos, isOutfit, colors, get } = input;
-	const addons = isOutfit ? [input.addon1 ? 1 : -1, input.addon2 ? 2 : -1].filter((y) => y > 0) : [];
+	const addons = isOutfit ? addonRows(frameGroup.patternY, input.addons) : [];
 	const mounted = mountedPattern(frameGroup, isOutfit, input.mount);
 	const riderPos = { ...pos, z: mounted ? 1 : pos.z };
 	const rider = compose(frameGroup, frameGroup.sprites, size, { pos: riderPos, addons, colors }, get);

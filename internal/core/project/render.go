@@ -33,7 +33,7 @@ func ThumbnailPos(object *thing.Thing) TexturePos {
 			if int(group.PatternX) > int(thing.South) {
 				pos.PatternX = int(thing.South)
 			}
-			for addon := 1; addon <= 2 && addon < int(group.PatternY); addon++ {
+			for addon := 1; addon < int(group.PatternY); addon++ {
 				pos.Addons = append(pos.Addons, addon)
 			}
 		}

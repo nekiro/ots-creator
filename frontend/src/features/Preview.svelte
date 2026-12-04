@@ -26,7 +26,7 @@
 	import { clampPos, fillSlots, textureSlots, type TexturePos } from "../lib/render/layout";
 	import { droppedSprites } from "../lib/dragsprites";
 	import SheetEditor from "./SheetEditor.svelte";
-	import { DEFAULT_COLORS, type OutfitColors } from "../lib/render/outfit";
+	import { addonRows, DEFAULT_COLORS, type OutfitColors } from "../lib/render/outfit";
 	import { spriteCache } from "../lib/render/sprites";
 	import { app, toast } from "../lib/state/app.svelte";
 	import { PanView } from "../lib/pan.svelte";
@@ -51,8 +51,8 @@
 	const PIXEL_GRID_ZOOM = 4;
 	let playing = $state(true);
 	let colorize = $state(true);
-	let addon1 = $state(false);
-	let addon2 = $state(false);
+	/** Addon mask: addon n is bit 1 << (n - 1), pattern row n. */
+	let addons = $state(0);
 	let mount = $state(false);
 	let mountId = $state(savedMountId);
 	let mountThing = $state<Thing | null>(null);
@@ -331,8 +331,7 @@
 				pos,
 				isOutfit,
 				mount,
-				addon1,
-				addon2,
+				addons,
 				colors: outfitColors,
 				get: getSprite,
 			});
@@ -606,14 +605,18 @@
 					</div>
 				{/if}
 				{#if isOutfit}
-					{#if frameGroup.patternY > 1}
-						<label class="row"><input class="t-check" type="checkbox" bind:checked={addon1} />Addon 1</label
+					{#each addonRows(frameGroup.patternY) as addon (addon)}
+						{@const bit = 1 << (addon - 1)}
+						<label class="row"
+							><input
+								class="t-check"
+								type="checkbox"
+								checked={(addons & bit) !== 0}
+								onchange={(event) =>
+									(addons = event.currentTarget.checked ? addons | bit : addons & ~bit)}
+							/>Addon {addon}</label
 						>
-					{/if}
-					{#if frameGroup.patternY > 2}
-						<label class="row"><input class="t-check" type="checkbox" bind:checked={addon2} />Addon 2</label
-						>
-					{/if}
+					{/each}
 					{#if frameGroup.patternZ > 1}
 						<label class="row" title="Show the outfit riding another looktype"
 							><input class="t-check" type="checkbox" bind:checked={mount} />Mount</label

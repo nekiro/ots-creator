@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/nekiro/ots-creator/internal/core/imaging"
 	"github.com/nekiro/ots-creator/internal/core/project"
 	"github.com/nekiro/ots-creator/internal/core/thing"
 )
@@ -68,6 +69,17 @@ type createThingArgs struct {
 	DurationMs  uint32  `json:"durationMs,omitempty" jsonschema:"duration of every animation frame; default: the template's, else the client default"`
 	Props       propMap `json:"props,omitempty" jsonschema:"properties to set over the template, as named by get_thing"`
 	Replace     bool    `json:"replace,omitempty" jsonschema:"overwrite an object that already uses the id"`
+	SheetLayoutArg
+}
+
+// SheetLayoutArg tells the pattern counts of a sprite sheet of a tool.
+type SheetLayoutArg struct {
+	PatternY int `json:"patternY,omitempty" jsonschema:"rows of textures per animation frame in the sheet, instead of guessing it: an outfit with n addons has patternY n+1"`
+	PatternZ int `json:"patternZ,omitempty" jsonschema:"pattern Z blocks side by side in the sheet, instead of guessing it: 2 for an outfit with mounted sprites"`
+}
+
+func (arg SheetLayoutArg) hint() imaging.LayoutHint {
+	return imaging.LayoutHint{PatternY: arg.PatternY, PatternZ: arg.PatternZ}
 }
 
 type updateThingArgs struct {
@@ -78,6 +90,51 @@ type updateThingArgs struct {
 	Name        *string      `json:"name,omitempty"`
 	Description *string      `json:"description,omitempty"`
 	DurationMs  uint32       `json:"durationMs,omitempty" jsonschema:"duration of every animation frame"`
+	PatternX    int          `json:"patternX,omitempty" jsonschema:"new pattern X count of every frame group (0 keeps it); like the other layout fields it keeps the sprites whose place still exists and leaves new places empty (sprite 0)"`
+	PatternY    int          `json:"patternY,omitempty" jsonschema:"new pattern Y count of every frame group (0 keeps it); an outfit with n addons has patternY n+1"`
+	PatternZ    int          `json:"patternZ,omitempty" jsonschema:"new pattern Z count of every frame group (0 keeps it)"`
+	Frames      int          `json:"frames,omitempty" jsonschema:"new frame count (0 keeps it); only for objects with one frame group, new frames get the default duration"`
+	Layers      int          `json:"layers,omitempty" jsonschema:"new layer count of every frame group (0 keeps it)"`
+	Width       int          `json:"width,omitempty" jsonschema:"new texture width in tiles of every frame group (0 keeps it)"`
+	Height      int          `json:"height,omitempty" jsonschema:"new texture height in tiles of every frame group (0 keeps it)"`
+}
+
+func (args updateThingArgs) layout() project.ResizeLayout {
+	return project.ResizeLayout{Width: args.Width, Height: args.Height, Layers: args.Layers, PatternX: args.PatternX, PatternY: args.PatternY, PatternZ: args.PatternZ, Frames: args.Frames}
+}
+
+type importPatternsArgs struct {
+	CategoryArg
+	ID    uint32 `json:"id" jsonschema:"object that gets the rows"`
+	File  string `json:"file,omitempty" jsonschema:"object file (.otobj or .obd) to take the rows from; or from"`
+	From  uint32 `json:"from,omitempty" jsonschema:"object of the open client, of the same category, to take the rows from; or file"`
+	FromY []int  `json:"fromY" jsonschema:"pattern Y rows of the source to copy (0 is the first row)"`
+	ToY   []int  `json:"toY" jsonschema:"pattern Y row of the object each of them is written to, same length as fromY"`
+}
+
+// layoutView is the layout of one frame group.
+type layoutView struct {
+	Width    uint8 `json:"width"`
+	Height   uint8 `json:"height"`
+	Layers   uint8 `json:"layers"`
+	PatternX uint8 `json:"patternX"`
+	PatternY uint8 `json:"patternY"`
+	PatternZ uint8 `json:"patternZ"`
+	Frames   uint8 `json:"frames"`
+}
+
+// thingLayout is the layout of every frame group of an object.
+type thingLayout struct {
+	ID          uint32       `json:"id"`
+	FrameGroups []layoutView `json:"frameGroups"`
+}
+
+func layoutOf(object *thing.Thing) thingLayout {
+	layout := thingLayout{ID: object.ID}
+	for _, group := range object.FrameGroups {
+		layout.FrameGroups = append(layout.FrameGroups, layoutView{Width: group.Width, Height: group.Height, Layers: group.Layers, PatternX: group.PatternX, PatternY: group.PatternY, PatternZ: group.PatternZ, Frames: group.Frames})
+	}
+	return layout
 }
 
 // thingFilter selects objects as find_things does.
@@ -111,6 +168,7 @@ type importSheetArgs struct {
 	ID    uint32 `json:"id"`
 	Sheet string `json:"sheet" jsonschema:"PNG sprite sheet, see create_thing and export_sheet"`
 	Group int    `json:"group,omitempty" jsonschema:"frame group to replace: 0 (default; idle of outfits) or 1 (walking of outfits)"`
+	SheetLayoutArg
 }
 
 type exportSheetArgs struct {
@@ -391,7 +449,7 @@ func (s *Server) addThingTools(server *mcp.Server) {
 			return imageResult(thingSheet(rows, cellWidth, cellHeight, columns, scale), legend.String())
 		})
 
-	addTool(server, "create_thing", "Creates a client object at an id from a PNG sprite sheet, with the properties and animation timing of a template object. Shows in the editor right away; save_client writes it to disk.",
+	addTool(server, "create_thing", "Creates a client object at an id from a PNG sprite sheet, with the properties and animation timing of a template object. The layout is guessed from the sheet; patternY and patternZ tell it instead (an outfit with four addons: patternY 5). Shows in the editor right away; save_client writes it to disk.",
 		func(_ context.Context, args createThingArgs) (any, error) {
 			category, err := args.parse()
 			if err != nil {
@@ -423,7 +481,7 @@ func (s *Server) addThingTools(server *mcp.Server) {
 			if _, err := s.things.Paste(category, args.ID, []*thing.Thing{object}); err != nil {
 				return nil, err
 			}
-			if err := s.things.ImportSheet(category, args.ID, 0, args.Sheet); err != nil {
+			if err := s.things.ImportSheetAs(category, args.ID, 0, args.Sheet, args.hint()); err != nil {
 				return nil, err
 			}
 			if len(args.Props) > 0 {
@@ -445,7 +503,7 @@ func (s *Server) addThingTools(server *mcp.Server) {
 			return s.thingResult(category, args.ID)
 		})
 
-	addTool(server, "update_thing", "Changes properties, name, description or frame durations of client objects, given by ids or by a where filter (e.g. every pickupable item).",
+	addTool(server, "update_thing", "Changes properties, name, description, frame durations or the layout of client objects, given by ids or by a where filter (e.g. every pickupable item). The layout fields (patternX, patternY, patternZ, frames, layers, width, height) resize every frame group of each object and return the new layouts: existing sprites stay where their place still exists, new places are empty until import_patterns or import_sheet fills them. Raising patternY of an outfit makes room for more addons (patternY 5 = four addons).",
 		func(_ context.Context, args updateThingArgs) (any, error) {
 			category, err := args.parse()
 			if err != nil {
@@ -468,13 +526,28 @@ func (s *Server) addThingTools(server *mcp.Server) {
 			if len(args.IDs) == 0 {
 				return nil, errors.New("give at least one id")
 			}
+			resize := args.layout()
+			if !resize.IsZero() {
+				// Checked on copies first: a layout that fails must not leave the
+				// props changed.
+				for _, id := range args.IDs {
+					object, err := s.things.Get(category, id)
+					if err != nil {
+						return nil, err
+					}
+					if err := resize.Apply(object); err != nil {
+						return nil, err
+					}
+				}
+			}
 			changed := 0
 			if len(args.Props) > 0 {
 				if changed, err = s.things.Patch(category, args.IDs, project.PropsPatch(args.Props)); err != nil {
 					return nil, err
 				}
 			}
-			if args.Name != nil || args.Description != nil || args.DurationMs > 0 {
+			var layouts []thingLayout
+			if args.Name != nil || args.Description != nil || args.DurationMs > 0 || !resize.IsZero() {
 				objects := make([]*thing.Thing, 0, len(args.IDs))
 				for _, id := range args.IDs {
 					object, err := s.things.Get(category, id)
@@ -487,6 +560,12 @@ func (s *Server) addThingTools(server *mcp.Server) {
 					if args.Description != nil {
 						object.Description = *args.Description
 					}
+					if !resize.IsZero() {
+						if err := resize.Apply(object); err != nil {
+							return nil, err
+						}
+						layouts = append(layouts, layoutOf(object))
+					}
 					if args.DurationMs > 0 {
 						applyDuration(object, args.DurationMs)
 					}
@@ -498,7 +577,11 @@ func (s *Server) addThingTools(server *mcp.Server) {
 				changed = max(changed, len(objects))
 			}
 			s.refreshItems()
-			return map[string]any{"changed": changed}, nil
+			result := map[string]any{"changed": changed}
+			if layouts != nil {
+				result["layouts"] = layouts
+			}
+			return result, nil
 		})
 
 	addTool(server, "duplicate_things", "Copies client objects (properties and sprites) to new ids: a quick base for a variant, whose sprites import_sheet then replaces.",
@@ -576,13 +659,29 @@ func (s *Server) addThingTools(server *mcp.Server) {
 			return map[string]any{"ids": moved}, nil
 		})
 
-	addTool(server, "import_sheet", "Replaces the sprites of a client object with a PNG sprite sheet (layout as in create_thing).",
+	addTool(server, "import_sheet", "Replaces the sprites of a client object with a PNG sprite sheet (layout as in create_thing). A sheet of another size than the frame group sets the layout of the object, guessed from the sheet; patternY and patternZ tell it instead.",
 		func(_ context.Context, args importSheetArgs) (any, error) {
 			category, err := args.parse()
 			if err != nil {
 				return nil, err
 			}
-			if err := s.things.ImportSheet(category, args.ID, args.Group, args.Sheet); err != nil {
+			if err := s.things.ImportSheetAs(category, args.ID, args.Group, args.Sheet, args.hint()); err != nil {
+				return nil, err
+			}
+			s.refreshItems()
+			return s.thingResult(category, args.ID)
+		})
+
+	addTool(server, "import_patterns", "Copies pattern Y rows of sprites into a client object, from an object file (.otobj or .obd) or from another object of the open client: row fromY[i] of the source becomes row toY[i] of the object, in every frame group, with all its frames, directions and layers. This is how addons are added to an outfit: row 0 is the outfit itself and row n is addon n, so fromY [1,2] toY [3,4] adds the two addons of the source as addons 3 and 4. The object grows to the patternY the target rows need and keeps its other rows. The frame groups of both must match in number, width, height, layers, patternX, patternZ and frames. Sprites of a file are added to the client. One client_undo step.",
+		func(_ context.Context, args importPatternsArgs) (any, error) {
+			category, err := args.parse()
+			if err != nil {
+				return nil, err
+			}
+			if (args.File == "") == (args.From == 0) {
+				return nil, errors.New("give the source as file or as from, not both")
+			}
+			if err := s.things.ImportPatterns(category, args.ID, args.File, args.From, args.FromY, args.ToY); err != nil {
 				return nil, err
 			}
 			s.refreshItems()

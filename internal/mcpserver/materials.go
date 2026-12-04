@@ -42,7 +42,7 @@ type tilesetItemsArgs struct {
 }
 
 type saveCreatureArgs struct {
-	Creature materials.CreatureType `json:"creature" jsonschema:"name, npc and the outfit it shows in the editor (lookType of the client's outfits, colors 0-132, addons 0-3, or lookItem)"`
+	Creature materials.CreatureType `json:"creature" jsonschema:"name, npc and the outfit it shows in the editor (lookType of the client's outfits, colors 0-132, addons as a bitmask where bit n-1 is addon n (3 = addons 1 and 2), or lookItem)"`
 }
 
 var brushTypes = []string{materials.TypeGround, materials.TypeWall, materials.TypeDecoration, materials.TypeDoodad, materials.TypeCarpet, materials.TypeTable}

@@ -452,9 +452,9 @@ func (b *geometryBuilder) outfit(look *thingLook, outfit materials.Outfit, direc
 		colors = &[4]uint8{outfit.Head, outfit.Body, outfit.Legs, outfit.Feet}
 	}
 	b.drawLook(look, 0, pattern{x: direction, z: mounted}, anchorX, anchorY, color, false, colors)
-	// Addon n (bit n) is drawn with pattern y n.
-	for _, addon := range [...]int{1, 2} {
-		if int(outfit.Addons)&addon != 0 && int(group.PatternY) > addon {
+	// Addon n (bit n-1) is drawn with pattern y n.
+	for addon := 1; addon < int(group.PatternY); addon++ {
+		if int(outfit.Addons)&(1<<(addon-1)) != 0 {
 			b.drawLook(look, 0, pattern{x: direction, y: addon, z: mounted}, anchorX, anchorY, color, false, colors)
 		}
 	}

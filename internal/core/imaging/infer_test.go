@@ -111,3 +111,99 @@ func TestInferPlain(t *testing.T) {
 		t.Fatal("40 px wide sheet must fail")
 	}
 }
+
+// addonSheet is a 64 px outfit sheet of four directions where every frame
+// takes perFrame rows: the outfit and small overlays, its addons.
+func addonSheet(rows, perFrame int) *image.NRGBA {
+	return sheet(4, rows, 64, func(_, r int) (color.NRGBA, int) {
+		if r%perFrame == 0 {
+			return body, 60
+		}
+		return body, 12
+	})
+}
+
+func TestInferOutfitAddonRows(t *testing.T) {
+	blank := thing.New(1, thing.CategoryOutfit)
+	withPatternY := func(patternY uint8) *thing.Thing {
+		object := thing.New(1, thing.CategoryOutfit)
+		group := object.FrameGroups[0]
+		group.Resize(2, 2, 1, 4, patternY, 1, 1, 300)
+		group.Sprites[0] = 7
+		return object
+	}
+	cases := []struct {
+		name    string
+		img     *image.NRGBA
+		current *thing.Thing
+		hint    LayoutHint
+		want    [7]int
+		fail    bool
+	}{
+		{"four addons, two frames", addonSheet(10, 5), blank, LayoutHint{}, [7]int{2, 2, 1, 4, 5, 1, 2}, false},
+		{"four addons, rows divide by three", addonSheet(45, 5), blank, LayoutHint{}, [7]int{2, 2, 1, 4, 5, 1, 9}, false},
+		{"eight addons", addonSheet(18, 9), blank, LayoutHint{}, [7]int{2, 2, 1, 4, 9, 1, 2}, false},
+		{"two addons into a four addon outfit", addonSheet(9, 3), withPatternY(5), LayoutHint{}, [7]int{2, 2, 1, 4, 3, 1, 3}, false},
+		{"four addons into a four addon outfit", addonSheet(15, 5), withPatternY(5), LayoutHint{}, [7]int{2, 2, 1, 4, 5, 1, 3}, false},
+		{"one addon is only read for a one addon outfit", addonSheet(6, 2), blank, LayoutHint{}, [7]int{2, 2, 1, 4, 1, 1, 6}, false},
+		{"one addon into a one addon outfit", addonSheet(6, 2), withPatternY(2), LayoutHint{}, [7]int{2, 2, 1, 4, 2, 1, 3}, false},
+		{"full rows stay frames in an addon outfit", sheet(4, 10, 64, full), withPatternY(5), LayoutHint{}, [7]int{2, 2, 1, 4, 1, 1, 10}, false},
+		{"patternY given", sheet(4, 10, 64, full), blank, LayoutHint{PatternY: 5}, [7]int{2, 2, 1, 4, 5, 1, 2}, false},
+		{"patternY given over the guess", addonSheet(15, 5), blank, LayoutHint{PatternY: 3}, [7]int{2, 2, 1, 4, 3, 1, 5}, false},
+		{"patternY given over the current layout", addonSheet(5, 5), withPatternY(5), LayoutHint{PatternY: 1}, [7]int{2, 2, 1, 4, 1, 1, 5}, false},
+		{"patternY that does not divide the rows", sheet(4, 9, 64, full), blank, LayoutHint{PatternY: 5}, [7]int{}, true},
+		{"patternZ 2 of eight columns", sheet(8, 10, 64, full), blank, LayoutHint{PatternY: 5, PatternZ: 2}, [7]int{2, 2, 1, 4, 5, 2, 2}, false},
+		{"patternZ 1 of eight columns is a mask layer", sheet(8, 3, 64, full), blank, LayoutHint{PatternZ: 1}, [7]int{2, 2, 2, 4, 1, 1, 3}, false},
+		{"patternZ 2 of four columns", sheet(4, 3, 64, full), blank, LayoutHint{PatternZ: 2}, [7]int{}, true},
+		{"negative patternY", sheet(4, 3, 64, full), blank, LayoutHint{PatternY: -1}, [7]int{}, true},
+	}
+	for _, tc := range cases {
+		group, err := InferLayoutAs(tc.img, thing.CategoryOutfit, tc.current, 32, tc.hint)
+		if tc.fail {
+			if err == nil {
+				t.Errorf("%s: must fail, got %v", tc.name, layoutOf(group))
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if got := layoutOf(group); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+		if w, h := group.SheetSize(32); w != tc.img.Rect.Dx() || h != tc.img.Rect.Dy() {
+			t.Errorf("%s: layout sheet is %dx%d", tc.name, w, h)
+		}
+	}
+}
+
+func TestInferPlainAs(t *testing.T) {
+	item := thing.New(100, thing.CategoryItem)
+	cases := []struct {
+		name string
+		hint LayoutHint
+		want [7]int
+		fail bool
+	}{
+		{"patternY", LayoutHint{PatternY: 2}, [7]int{1, 1, 1, 4, 2, 1, 3}, false},
+		{"patternZ", LayoutHint{PatternZ: 2}, [7]int{1, 1, 1, 2, 1, 2, 6}, false},
+		{"both", LayoutHint{PatternY: 3, PatternZ: 4}, [7]int{1, 1, 1, 1, 3, 4, 2}, false},
+		{"patternY that does not divide the rows", LayoutHint{PatternY: 4}, [7]int{}, true},
+		{"patternZ that does not divide the columns", LayoutHint{PatternZ: 3}, [7]int{}, true},
+	}
+	for _, tc := range cases {
+		group, err := InferLayoutAs(sheet(4, 6, 32, full), thing.CategoryItem, item, 32, tc.hint)
+		if tc.fail {
+			if err == nil {
+				t.Errorf("%s: must fail, got %v", tc.name, layoutOf(group))
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		} else if got := layoutOf(group); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

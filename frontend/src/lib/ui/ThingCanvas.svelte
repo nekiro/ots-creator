@@ -7,7 +7,7 @@
 	import { Animator, guessImproved, previewDurations } from "../render/animator";
 	import { compose, type PixelSource } from "../render/compose";
 	import { contentBox, union, type Box } from "../render/bounds";
-	import { DEFAULT_COLORS } from "../render/outfit";
+	import { addonRows, DEFAULT_COLORS } from "../render/outfit";
 	import { clamp } from "../util/math";
 
 	let {
@@ -52,7 +52,7 @@
 			size,
 			{
 				pos: { layer: 0, x: patternXOf(frameGroup), y: 0, z: 0, frame: frameIndex },
-				addons: isOutfit && addons ? [1, 2] : [],
+				addons: isOutfit && addons ? addonRows(frameGroup!.patternY) : [],
 				colors: isOutfit && colorize ? DEFAULT_COLORS : null,
 			},
 			get,

@@ -12,7 +12,7 @@
 	import { Category, normalizeThing, ThingService, type Thing } from "../../lib/api";
 	import { frameGroupAt } from "../../lib/thing";
 	import { renderPreviewImage } from "../../lib/render/previewImage";
-	import { DEFAULT_COLORS, hsiToRgb, PALETTE_SIZE } from "../../lib/render/outfit";
+	import { addonRows, DEFAULT_COLORS, hsiToRgb, PALETTE_SIZE } from "../../lib/render/outfit";
 	import { spriteCache } from "../../lib/render/sprites";
 	import { map } from "../../lib/map/state.svelte";
 	import { playerSpeed, stepDuration } from "../../lib/map/play/walk";
@@ -131,6 +131,8 @@
 
 	const outfitGroup = $derived(frameGroupAt(outfitThing, 0));
 	const mountGroup = $derived(frameGroupAt(mountThing, 0));
+	// Two addons until the sprite of the looktype is known.
+	const addons = $derived(addonRows(outfitGroup ? outfitGroup.patternY : 3));
 
 	$effect(() => {
 		const sprites = [...(outfitGroup?.sprites ?? []), ...(mountGroup?.sprites ?? [])];
@@ -148,8 +150,7 @@
 			pos: { layer: 0, x: Math.min(direction, outfitGroup.patternX - 1), y: 0, z: 0, frame: 0 },
 			isOutfit: true,
 			mount: draft.mounted && !!mountGroup,
-			addon1: (draft.addons & 1) !== 0,
-			addon2: (draft.addons & 2) !== 0,
+			addons: draft.addons,
 			colors,
 			get: (id) => spriteCache.get(id)?.pixels,
 		});
@@ -188,23 +189,18 @@
 				>
 				<button class="t-btn sm" title="Next {tab}" onclick={() => cycle(1)}>▶</button>
 			</div>
-			<div class="row">
-				<label class="row"
-					><input
-						class="t-check"
-						type="checkbox"
-						checked={(draft.addons & 1) !== 0}
-						onchange={(event) => toggleAddon(1, event.currentTarget.checked)}
-					/>Addon 1</label
-				>
-				<label class="row"
-					><input
-						class="t-check"
-						type="checkbox"
-						checked={(draft.addons & 2) !== 0}
-						onchange={(event) => toggleAddon(2, event.currentTarget.checked)}
-					/>Addon 2</label
-				>
+			<div class="row addons">
+				{#each addons as addon (addon)}
+					{@const bit = 1 << (addon - 1)}
+					<label class="row"
+						><input
+							class="t-check"
+							type="checkbox"
+							checked={(draft.addons & bit) !== 0}
+							onchange={(event) => toggleAddon(bit, event.currentTarget.checked)}
+						/>Addon {addon}</label
+					>
+				{/each}
 			</div>
 			<label class="row" title="Ride the mount: any looktype, picked on the Mount tab"
 				><input
@@ -351,6 +347,10 @@
 	}
 	.center {
 		justify-content: center;
+	}
+	.addons {
+		flex-wrap: wrap;
+		max-width: 152px;
 	}
 	.chosen {
 		min-width: 80px;

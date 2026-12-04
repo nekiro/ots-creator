@@ -254,9 +254,9 @@ export class ThingDrawer {
 				alpha,
 				colors,
 			);
-			// Addons are drawn from the next pattern rows: bit 1 row 1, bit 2 row 2.
-			for (const addon of [1, 2]) {
-				if (creature.addons & addon && look.patternY > addon) {
+			// Addons are drawn from the next pattern rows: addon n is bit 1 << (n - 1) and row n.
+			for (let addon = 1; addon < look.patternY; addon++) {
+				if (creature.addons & (1 << (addon - 1))) {
 					this.drawLook(
 						scene,
 						frames,

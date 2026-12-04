@@ -97,6 +97,22 @@ export interface OutfitColors {
 
 export const DEFAULT_COLORS: OutfitColors = { head: 78, body: 69, legs: 58, feet: 76 };
 
+/** The addon mask is one byte. */
+export const MAX_ADDONS = 8;
+export const ALL_ADDONS = (1 << MAX_ADDONS) - 1;
+
+/** Pattern row 0 is the base outfit, every further row one addon. */
+export function addonCount(patternY: number): number {
+	return Math.min(Math.max(patternY - 1, 0), MAX_ADDONS);
+}
+
+/** Pattern rows of the addons in the mask that the sprite has: addon n is bit 1 << (n - 1) and row n. */
+export function addonRows(patternY: number, mask: number = ALL_ADDONS): number[] {
+	const rows: number[] = [];
+	for (let row = 1; row <= addonCount(patternY); row++) if (mask & (1 << (row - 1))) rows.push(row);
+	return rows;
+}
+
 /**
  * Multiplies base pixels by outfit colors where the template layer is
  * marked. base and template are RGBA buffers of the same size; base is
