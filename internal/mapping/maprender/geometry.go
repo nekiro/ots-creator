@@ -405,7 +405,6 @@ func stackPattern(count int) (x, y int) {
 
 // creature emits a creature as the client draws it standing still.
 func (b *geometryBuilder) creature(creature otmap.Creature, position tilePosition, anchorX, anchorY int) {
-	spriteSize := b.scene.SpriteSize
 	color := white
 	if creature.Selected {
 		color = white.scaled(selectedDim)
@@ -415,20 +414,26 @@ func (b *geometryBuilder) creature(creature otmap.Creature, position tilePositio
 		b.item(otmap.Item{ID: outfit.LookItem}, position, anchorX, anchorY, color, hookNone)
 		return
 	}
-	if outfit.LookType == 0 {
-		marker := unknownCreatureColor
-		if creature.NPC {
-			marker = unknownNPCColor
-		}
-		markerSize := spriteSize / 2
-		b.rect(anchorX+markerSize/2, anchorY+markerSize/2, markerSize, markerSize, marker)
-		return
+	var look *thingLook
+	if outfit.LookType != 0 {
+		look = b.lookOf(thing.CategoryOutfit, uint32(outfit.LookType))
 	}
-	look := b.lookOf(thing.CategoryOutfit, uint32(outfit.LookType))
 	if look == nil {
+		// No outfit, or one the client does not have: a marker shows where
+		// the creature stands, so it can still be picked and moved.
+		b.creatureMarker(creature.NPC, anchorX, anchorY)
 		return
 	}
 	b.outfit(look, outfit, int(creature.Direction&3), anchorX, anchorY, color)
+}
+
+func (b *geometryBuilder) creatureMarker(npc bool, anchorX, anchorY int) {
+	marker := unknownCreatureColor
+	if npc {
+		marker = unknownNPCColor
+	}
+	markerSize := b.scene.SpriteSize / 2
+	b.rect(anchorX+markerSize/2, anchorY+markerSize/2, markerSize, markerSize, marker)
 }
 
 func (b *geometryBuilder) outfit(look *thingLook, outfit materials.Outfit, direction, anchorX, anchorY int, color tint) {
