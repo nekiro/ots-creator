@@ -498,3 +498,68 @@ func (e *Editor) removeJoined(tile *otmap.Tile, kind *joinedKind) {
 		return brush != nil
 	})
 }
+
+// PreviewTile is what a brush would put on a tile.
+type PreviewTile struct {
+	Pos   otmap.Position `json:"pos"`
+	Items []uint16       `json:"items"`
+}
+
+// WallPreview returns the pieces a wall request would place, without
+// changing the map: the request is drawn on a copy of the tiles around it,
+// so the pieces are shaped by the walls nearby and by the other tiles of
+// the request as in Draw. Every tile of the request is listed with the
+// items it would gain (none when it would not change). A piece with
+// several items shows the most likely one.
+func (e *Editor) WallPreview(req DrawRequest) []PreviewTile {
+	if req.Kind != KindWall || req.Erase || e.Brushes.Wall(req.Name) == nil {
+		return nil
+	}
+	req.Alt = false
+	area := e.area(req)
+	if len(area.list) == 0 {
+		return nil
+	}
+	// fitWalls reshapes the ring around the area by its neighbors: two
+	// tiles around the area decide every piece.
+	scratch := otmap.New(e.Map.Width, e.Map.Height)
+	for _, pos := range area.ring().ring().list {
+		if tile := e.Map.Tile(pos); tile != nil {
+			scratch.Put(pos, tile)
+		}
+	}
+	// Without a random source every pick is the likeliest item.
+	simulation := New(scratch, e.Items, e.Brushes)
+	simulation.Settings = e.Settings
+	simulation.rng = nil
+	if err := simulation.drawWalls(simulation.Begin("Preview", 0), req, area); err != nil {
+		return nil
+	}
+	tiles := make([]PreviewTile, 0, len(area.list))
+	for _, pos := range area.list {
+		tiles = append(tiles, PreviewTile{Pos: pos, Items: addedItems(e.Map.Tile(pos), scratch.Tile(pos))})
+	}
+	return tiles
+}
+
+// addedItems returns the items of after that before does not have.
+func addedItems(before, after *otmap.Tile) []uint16 {
+	if after == nil {
+		return nil
+	}
+	had := map[uint16]int{}
+	if before != nil {
+		for _, item := range before.Items {
+			had[item.ID]++
+		}
+	}
+	var added []uint16
+	for _, item := range after.Items {
+		if had[item.ID] > 0 {
+			had[item.ID]--
+			continue
+		}
+		added = append(added, item.ID)
+	}
+	return added
+}

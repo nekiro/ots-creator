@@ -1078,3 +1078,122 @@ func TestEraseTableOnTileWithoutTableChangesNothing(t *testing.T) {
 	}
 	wallsExpect(t, editor, 10, 10, []uint16{stoneID}, "no table to erase")
 }
+
+func TestWallPreviewMatchesDrawnPieces(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(editor *Editor)
+		req   DrawRequest
+	}{
+		{"pole alone", nil, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))}},
+		{"end of a line", func(editor *Editor) {
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Rect: rect(10, 20, 19, 20)})
+		}, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))}},
+		{"T under a line", func(editor *Editor) {
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Rect: rect(18, 19, 22, 19)})
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 21))})
+		}, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))}},
+		{"next to a friend", func(editor *Editor) {
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(19, 20))})
+		}, DrawRequest{Kind: KindWall, Name: "wood wall", Points: points(at(20, 20))}},
+		{"reduced set", func(editor *Editor) {
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "stone wall", Points: points(at(20, 19), at(19, 20))})
+		}, DrawRequest{Kind: KindWall, Name: "stone wall", Points: points(at(20, 20))}},
+		{"redirect", nil, DrawRequest{Kind: KindWall, Name: "brick wall", Rect: rect(20, 20, 23, 20)}},
+		{"rectangle", nil, DrawRequest{Kind: KindWall, Name: "full wall", Rect: rect(20, 20, 23, 22)}},
+		{"sized brush", func(editor *Editor) {
+			wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(18, 20))})
+		}, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20)), Size: 1}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			editor := wallsEditor(t)
+			if testCase.setup != nil {
+				testCase.setup(editor)
+			}
+			preview := editor.WallPreview(testCase.req)
+			if len(preview) == 0 {
+				t.Fatal("no preview tiles")
+			}
+			wallsDraw(t, editor, testCase.req)
+			for _, tile := range preview {
+				if got := itemIDs(editor.Map.Tile(tile.Pos)); !slices.Equal(got, tile.Items) {
+					t.Errorf("tile %v: preview %v, drawn %v", tile.Pos, tile.Items, got)
+				}
+			}
+		})
+	}
+}
+
+func TestWallPreviewWithoutAutomagicShowsFirstPiece(t *testing.T) {
+	editor := wallsEditor(t)
+	editor.Settings.Automagic = false
+	wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(19, 20))})
+	preview := editor.WallPreview(DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))})
+	if len(preview) != 1 || !slices.Equal(preview[0].Items, []uint16{fullWallBase + wallPole}) {
+		t.Fatalf("preview %v, want the pole without automagic", preview)
+	}
+}
+
+func TestDecorationPreviewFollowsWallsBelow(t *testing.T) {
+	editor := wallsEditor(t)
+	wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Rect: rect(20, 20, 22, 20)})
+	req := DrawRequest{Kind: KindWall, Name: "ivy", Points: points(at(21, 20), at(21, 21))}
+	preview := editor.WallPreview(req)
+	want := map[otmap.Position][]uint16{at(21, 20): {ivyBase + wallHorizontal}, at(21, 21): nil}
+	if len(preview) != len(want) {
+		t.Fatalf("preview %v", preview)
+	}
+	for _, tile := range preview {
+		if !slices.Equal(tile.Items, want[tile.Pos]) {
+			t.Errorf("tile %v: preview %v, want %v", tile.Pos, tile.Items, want[tile.Pos])
+		}
+	}
+	wallsDraw(t, editor, req)
+	wallsExpect(t, editor, 21, 20, []uint16{fullWallBase + wallHorizontal, ivyBase + wallHorizontal}, "ivy goes over the wall as previewed")
+}
+
+func TestWallPreviewNothingForEraseOrOtherKinds(t *testing.T) {
+	editor := wallsEditor(t)
+	for _, req := range []DrawRequest{
+		{Kind: KindWall, Name: "full wall", Points: points(at(20, 20)), Erase: true},
+		{Kind: KindGround, Name: "full wall", Points: points(at(20, 20))},
+		{Kind: KindWall, Name: "no such wall", Points: points(at(20, 20))},
+	} {
+		if preview := editor.WallPreview(req); preview != nil {
+			t.Errorf("%+v: preview %v, want none", req, preview)
+		}
+	}
+}
+
+func TestChanceListLikeliest(t *testing.T) {
+	list := newChanceList([]materials.Chance{{ID: 1, Chance: 2}, {ID: 2, Chance: 5}, {ID: 3, Chance: 5}})
+	if got := list.likeliest(); got != 2 {
+		t.Fatalf("likeliest %d, want 2 (the first of the highest chance)", got)
+	}
+	var empty chanceList
+	if got := empty.likeliest(); got != 0 {
+		t.Fatalf("empty likeliest %d", got)
+	}
+}
+
+func TestWallPreviewLeavesMapAlone(t *testing.T) {
+	editor := wallsEditor(t)
+	wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Rect: rect(10, 20, 19, 20)})
+	undoSteps := len(editor.undo)
+	editor.WallPreview(DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))})
+	wallsExpect(t, editor, 19, 20, []uint16{fullWallBase + wallW}, "the line end keeps its shape")
+	wallsExpect(t, editor, 20, 20, nil, "the previewed tile stays empty")
+	if len(editor.undo) != undoSteps {
+		t.Fatalf("preview added %d undo steps", len(editor.undo)-undoSteps)
+	}
+}
+
+func TestWallPreviewOnSameWallAddsNothing(t *testing.T) {
+	editor := wallsEditor(t)
+	wallsDraw(t, editor, DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))})
+	preview := editor.WallPreview(DrawRequest{Kind: KindWall, Name: "full wall", Points: points(at(20, 20))})
+	if len(preview) != 1 || len(preview[0].Items) != 0 {
+		t.Fatalf("preview %v, want the tile without new items", preview)
+	}
+}
