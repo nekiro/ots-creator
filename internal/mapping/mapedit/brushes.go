@@ -35,6 +35,9 @@ func (l *chanceList) pick(rng *rand.Rand) uint16 {
 	if len(l.ids) == 0 {
 		return 0
 	}
+	if rng == nil {
+		return l.likeliest()
+	}
 	if l.total <= 0 {
 		return l.ids[0]
 	}
@@ -45,6 +48,21 @@ func (l *chanceList) pick(rng *rand.Rand) uint16 {
 		}
 	}
 	return l.ids[0]
+}
+
+// likeliest returns the item with the highest chance (the first of equal
+// ones): pick gives it without a random source, for previews, which would
+// flicker with random picks.
+func (l *chanceList) likeliest() uint16 {
+	best, bestChance := uint16(0), -1
+	previous := 0
+	for i, cumulative := range l.cumulative {
+		if chance := cumulative - previous; chance > bestChance {
+			best, bestChance = l.ids[i], chance
+		}
+		previous = cumulative
+	}
+	return best
 }
 
 func (l *chanceList) has(id uint16) bool { return slices.Contains(l.ids, id) }

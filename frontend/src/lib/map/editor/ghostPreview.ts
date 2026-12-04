@@ -44,6 +44,8 @@ export interface PreviewInput {
 	fill: boolean;
 	creatures: (CreatureType | null)[] | null | undefined;
 	direction: number;
+	/** The pieces a wall brush would place, by tileKey (from the editor). */
+	wallPieces?: Map<string, number[]> | null;
 }
 
 export interface Preview {
@@ -53,6 +55,18 @@ export interface Preview {
 
 export function lookOf(brush: BrushSel): number {
 	return brush.look ?? brush.item ?? 0;
+}
+
+export const tileKey = (tile: Position): string => `${tile.x},${tile.y},${tile.z}`;
+
+/** What a brush puts on a tile: a wall the piece the editor picks there, once known; else the brush's look. */
+function brushIds(brush: BrushSel, tile: Position, input: PreviewInput): number[] {
+	if (brush.kind === "wall") {
+		const pieces = input.wallPieces?.get(tileKey(tile));
+		if (pieces) return pieces;
+	}
+	const look = lookOf(brush);
+	return look ? [look] : [];
 }
 
 export function creatureGhost(
@@ -117,14 +131,16 @@ export function computePreview(input: PreviewInput): Preview {
 			fill: drag.erase ? colors.eraseFill : colors.fill,
 			stroke: colors.stroke,
 		});
-		if (brush && !drag.erase && lookOf(brush) && AREA_BRUSH_KINDS.has(brush.kind)) {
+		if (brush && !drag.erase && AREA_BRUSH_KINDS.has(brush.kind)) {
 			const [x0, x1] = [Math.min(drag.start.x, drag.cur.x), Math.max(drag.start.x, drag.cur.x)];
 			const [y0, y1] = [Math.min(drag.start.y, drag.cur.y), Math.max(drag.start.y, drag.cur.y)];
 			if ((x1 - x0 + 1) * (y1 - y0 + 1) <= MAX_RECT_PREVIEW_TILES) {
 				for (let y = y0; y <= y1; y++) {
 					for (let x = x0; x <= x1; x++) {
 						const onBorder = x === x0 || x === x1 || y === y0 || y === y1;
-						if (brush.kind !== "wall" || onBorder) ghosts.push({ x, y, z: floor, ids: [lookOf(brush)] });
+						if (brush.kind === "wall" && !onBorder) continue;
+						const ids = brushIds(brush, { x, y, z: floor }, input);
+						if (ids.length) ghosts.push({ x, y, z: floor, ids });
 					}
 				}
 			}
@@ -220,7 +236,6 @@ function brushPreview(hover: Position, brush: BrushSel, input: PreviewInput, { g
 		return;
 	}
 	const tiles = brush.kind === "wall" && size > 0 ? squareOutline(hover, size) : brushArea(hover, size, input.shape);
-	const look = lookOf(brush);
 	const marksTiles =
 		brush.kind === "house" || brush.kind === "flag" || brush.kind === "zone" || brush.kind === "optionalBorder";
 	for (const tile of tiles) {
@@ -229,7 +244,10 @@ function brushPreview(hover: Position, brush: BrushSel, input: PreviewInput, { g
 			rects.push(
 				tileRect(tile, { fill: brush.kind === "house" ? PREVIEW_COLORS.houseTile : PREVIEW_COLORS.markTile }),
 			);
-		else if (look) ghosts.push({ x: tile.x, y: tile.y, z: tile.z, ids: [look] });
+		else {
+			const ids = brushIds(brush, tile, input);
+			if (ids.length) ghosts.push({ x: tile.x, y: tile.y, z: tile.z, ids });
+		}
 	}
 	if (tiles.length > 1) {
 		const tileXs = tiles.map((tile) => tile.x);

@@ -95,6 +95,21 @@ describe("computePreview", () => {
 		expect(ghosts).toHaveLength(8);
 	});
 
+	it("shows the wall pieces the editor picks, and the look where none is known yet", () => {
+		const wall: BrushSel = { kind: "wall", item: 7, label: "" };
+		const wallPieces = new Map([
+			["10,10,7", [71]],
+			["11,10,7", []],
+		]);
+		const { ghosts } = computePreview(input({ brush: wall, hover: at(10, 10), wallPieces }));
+		expect(ghosts).toEqual([{ x: 10, y: 10, z: 7, ids: [71] }]);
+		const rect = computePreview(input({ brush: wall, drag: rectDrag(at(10, 10), at(12, 10)), wallPieces }));
+		expect(rect.ghosts).toEqual([
+			{ x: 10, y: 10, z: 7, ids: [71] },
+			{ x: 12, y: 10, z: 7, ids: [7] },
+		]);
+	});
+
 	it("tints house tiles", () => {
 		const { rects } = computePreview(input({ brush: { kind: "house", house: 1, label: "" } }));
 		expect(rects).toEqual([{ x0: 10, y0: 10, x1: 10, y1: 10, z: 7, fill: PREVIEW_COLORS.houseTile }]);

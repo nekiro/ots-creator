@@ -29,7 +29,7 @@
 		SMEAR_BRUSH_KINDS,
 		WHEEL_PAN_TILES,
 	} from "../../lib/map/constants";
-	import { computePreview, type MapDrag } from "../../lib/map/editor/ghostPreview";
+	import { computePreview, tileKey, type MapDrag } from "../../lib/map/editor/ghostPreview";
 	import { describeTile } from "../../lib/map/editor/hoverText";
 	import { drawLabels, loadLabelFonts } from "../../lib/map/render/labels";
 	import { markersOf } from "../../lib/map/render/markers";
@@ -143,6 +143,7 @@
 			fill: map.fill,
 			creatures: map.palette?.creatures,
 			direction: map.direction,
+			wallPieces,
 		});
 		if (completion) {
 			for (const part of completion.parts) {
@@ -253,6 +254,49 @@
 	$effect(() => {
 		void [map.brush, map.size, map.shape, map.variation, map.thickness, map.activeId, map.reroll];
 		void refreshDoodad();
+	});
+
+	// The pieces the wall brush would place under the cursor (or in the
+	// dragged rectangle), asked from the editor as they depend on the walls
+	// around. wallPreviewKey is the request they answer.
+	let wallPieces: Map<string, number[]> | null = null;
+	let wallPreviewKey = "";
+	let wallPreviewSeq = 0;
+
+	function wallPreviewRequest(): DrawRequest | null {
+		const brush = map.brush;
+		if (map.tool !== "brush" || brush?.kind !== "wall" || !brush.name || map.pasting) return null;
+		if (drag?.kind === "rect")
+			return drag.erase ? null : request(brush, { rect: { from: drag.start, to: drag.cur } });
+		if (!map.hover || (drag && drag.kind !== "paint")) return null;
+		return request(brush, { points: [map.hover] });
+	}
+
+	async function refreshWallPreview(force = false) {
+		const id = map.activeId;
+		const wallRequest = id === null ? null : wallPreviewRequest();
+		const key = wallRequest ? JSON.stringify([id, wallRequest]) : "";
+		if (!force && key === wallPreviewKey) return;
+		wallPreviewKey = key;
+		const seq = ++wallPreviewSeq;
+		if (!wallRequest || id === null) {
+			wallPieces = null;
+			return;
+		}
+		let tiles;
+		try {
+			tiles = await MapService.WallPreview(id, wallRequest);
+		} catch {
+			tiles = null;
+		}
+		if (seq !== wallPreviewSeq) return;
+		wallPieces = new Map((tiles ?? []).map((tile) => [tileKey(tile.pos), tile.items ?? []]));
+		requestDraw();
+	}
+
+	$effect(() => {
+		void [map.brush, map.tool, map.size, map.activeId, map.pasting];
+		void refreshWallPreview();
 	});
 
 	$effect(() => {
@@ -462,7 +506,10 @@
 			drag.dx = tile.x - drag.start.x;
 			drag.dy = tile.y - drag.start.y;
 		}
-		if (changed || drag) requestDraw();
+		if (changed || drag) {
+			void refreshWallPreview();
+			requestDraw();
+		}
 	}
 
 	function onpointerup(event: PointerEvent) {
@@ -775,7 +822,10 @@
 			if (completion) setCompletion(null);
 			stores.get(id)?.invalidate(change.all ? null : (change.chunks ?? []), change.info?.rev ?? 0);
 			geos.get(id)?.invalidate(change.all ? null : (change.chunks ?? []));
-			if (id === map.activeId) requestDraw();
+			if (id === map.activeId) {
+				void refreshWallPreview(true);
+				requestDraw();
+			}
 		});
 		const offSprites = spriteCache.onInvalidate((ids) => {
 			renderer?.invalidateSprites(ids);

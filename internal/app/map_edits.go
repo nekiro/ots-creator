@@ -53,6 +53,16 @@ func (ms *MapService) DoodadPreview(id int, name string, variation, size int, sh
 	return preview, err
 }
 
+// WallPreview returns the pieces a wall request would place, for the brush
+// preview under the cursor.
+func (ms *MapService) WallPreview(id int, request mapedit.DrawRequest) (tiles []mapedit.PreviewTile, err error) {
+	err = ms.withMap(id, func(opened *openMap, _ *mapData) error {
+		tiles = opened.editor.WallPreview(request)
+		return nil
+	})
+	return tiles, err
+}
+
 func (ms *MapService) UpdateItem(id int, ref mapedit.ItemRef, patch mapedit.ItemPatch) (MapChange, error) {
 	return ms.editMap(id, func(editor *mapedit.Editor) error { return editor.UpdateItem(ref, patch) })
 }
