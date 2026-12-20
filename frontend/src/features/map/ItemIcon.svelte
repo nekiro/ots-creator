@@ -6,11 +6,14 @@
 
 	let {
 		id = 0,
+		subtype = 0,
 		outfit = 0,
 		size = 32,
 		crisp = false,
 	}: {
 		id?: number;
+		/** Stack count or fluid of the item. */
+		subtype?: number;
 		outfit?: number;
 		size?: number;
 		/** Grow the image only by whole multiples, so its pixels stay sharp; bigger images still shrink to fit. */
@@ -22,7 +25,7 @@
 		outfit
 			? res.thumb(Category.CategoryOutfit, outfit, versions.thing(Category.CategoryOutfit, outfit))
 			: client
-				? res.thumb(Category.CategoryItem, client, versions.thing(Category.CategoryItem, client))
+				? res.thumb(Category.CategoryItem, client, versions.thing(Category.CategoryItem, client), subtype)
 				: "",
 	);
 

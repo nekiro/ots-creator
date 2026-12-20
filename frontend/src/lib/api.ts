@@ -114,8 +114,9 @@ export function minId(category: Category): number {
 }
 
 export const res = {
-	thumb: (category: Category, id: number, version: string | number) =>
-		`/res/thumb/${CATEGORY_NAMES[category]}/${id}?v=${version}`,
+	/** subtype: stack count or fluid, to show an item as the client draws it with that one. */
+	thumb: (category: Category, id: number, version: string | number, subtype = 0) =>
+		`/res/thumb/${CATEGORY_NAMES[category]}/${id}?v=${version}${subtype ? `&subtype=${subtype}` : ""}`,
 	otherThumb: (category: Category, id: number, version: string | number) =>
 		`/res/b/thumb/${CATEGORY_NAMES[category]}/${id}?v=${version}`,
 	/** Full (uncropped) texture of a thing as the client draws it at map position x, y, z. */

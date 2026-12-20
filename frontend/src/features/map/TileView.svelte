@@ -237,7 +237,7 @@
 		}}
 	>
 		<span class="t-slot" class:small={at.path.length > 0}
-			><ItemIcon id={item.id} size={at.path.length ? 22 : 32} /></span
+			><ItemIcon id={item.id} subtype={item.subtype} size={at.path.length ? 22 : 32} /></span
 		>
 		<span class="nm">
 			<span class="n"

@@ -372,18 +372,31 @@ func (b *geometryBuilder) item(item otmap.Item, position tilePosition, anchorX, 
 func itemPattern(itemType *otitems.Type, look *thingLook, subtype uint16, position tilePosition, hook int) pattern {
 	group := look.frameGroup
 	at := pattern{z: position.z % int(group.PatternZ)}
-	switch {
-	case itemType.Flags&(otitems.FlagSplash|otitems.FlagFluidContainer) != 0:
-		fluid := int(subtype) % fluidColors
-		at.x, at.y = fluid%fluidPatternColumns%int(group.PatternX), fluid/fluidPatternColumns%int(group.PatternY)
-	case look.hangable && hook != hookNone:
+	fluid := itemType.Flags&(otitems.FlagSplash|otitems.FlagFluidContainer) != 0
+	if look.hangable && hook != hookNone && !fluid {
 		at.x = min(hook, int(group.PatternX)-1)
-	case itemType.Flags.Has(otitems.FlagStackable) && group.PatternX == stackPatternColumns && group.PatternY == stackPatternRows:
-		at.x, at.y = stackPattern(int(subtype))
-	default:
+		return at
+	}
+	var ok bool
+	if at.x, at.y, ok = SubtypePattern(group, fluid, itemType.Flags.Has(otitems.FlagStackable), subtype); !ok {
 		at.x, at.y = position.x%int(group.PatternX), position.y%int(group.PatternY)
 	}
 	return at
+}
+
+// SubtypePattern is the pattern of an item whose look depends on its
+// subtype: the color of a fluid or the size of a stack. ok is false for
+// other items, and for stackable ones without stack patterns.
+func SubtypePattern(group *thing.FrameGroup, fluid, stackable bool, subtype uint16) (x, y int, ok bool) {
+	switch {
+	case fluid:
+		color := int(subtype) % fluidColors
+		return color % fluidPatternColumns % int(group.PatternX), color / fluidPatternColumns % int(group.PatternY), true
+	case stackable && group.PatternX == stackPatternColumns && group.PatternY == stackPatternRows:
+		x, y = stackPattern(int(subtype))
+		return x, y, true
+	}
+	return 0, 0, false
 }
 
 // stackPattern is the pattern of a stack of count items: counts 1 to 4

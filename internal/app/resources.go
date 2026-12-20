@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"image"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/nekiro/ots-creator/internal/core/imaging"
 	"github.com/nekiro/ots-creator/internal/core/project"
 	"github.com/nekiro/ots-creator/internal/core/thing"
+	"github.com/nekiro/ots-creator/internal/mapping/maprender"
 )
 
 const ResourcePrefix = "/res/"
@@ -21,7 +23,7 @@ const maxBatch = 4096
 //	/res/sprite/{id}             raw RGBA, size*size*4 bytes
 //	/res/sprites?ids=1,2,3       raw RGBA of several sprites, concatenated
 //	/res/spritepng/{id}          PNG of one sprite
-//	/res/thumb/{cat}/{id}        PNG of the list thumbnail
+//	/res/thumb/{cat}/{id}?subtype=   PNG of the list thumbnail; subtype: stack count or fluid of an item
 //	/res/texture/{cat}/{id}?g=&l=&x=&y=&z=&f=   PNG of one texture
 //	/res/sheet/{cat}/{id}?g=&bg=transparent      PNG of a frame group sprite sheet
 //	/res/map/{map}/chunks?k=…                    map chunks (see MapService.serveMap)
@@ -199,6 +201,12 @@ func (h *Resources) texture(w http.ResponseWriter, r *http.Request, proj *projec
 			return
 		}
 		pos = project.ThumbnailPos(found)
+		if subtype := queryInt(r.URL.Query(), "subtype"); category == thing.CategoryItem && subtype > 0 && subtype <= math.MaxUint16 {
+			if group := found.Group(pos.Group); group != nil {
+				props := &found.Props
+				pos.PatternX, pos.PatternY, _ = maprender.SubtypePattern(group, props.Fluid || props.FluidContainer, props.Stackable, uint16(subtype))
+			}
+		}
 	} else if pos, ok = texturePos(w, r, proj, category, id); !ok {
 		return
 	}
