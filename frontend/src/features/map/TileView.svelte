@@ -23,14 +23,15 @@
 		NO_DIRECTION,
 		parseCount,
 	} from "../../lib/map/editor/itemAttrs";
+	import { afterMove, afterRemoval, pathKey, type ItemPath } from "../../lib/map/editor/itemPath";
 	import { clamp } from "../../lib/util/math";
 
 	const tile = $derived(map.tile);
 	const inspected = $derived(map.inspect);
-	/** Selected entry: -1 ground, n items index; path into containers. */
-	let selection = $state<{ index: number; path: number[] } | null>(null);
-	/** Item chosen in a picker: reset to 0 once added, so the picker is empty for the next one. */
-	let addId = $state(0);
+	let selection = $state<ItemPath | null>(null);
+	/** Containers whose contents are folded away. */
+	let collapsed = $state<ItemPath[]>([]);
+	let detailsOpen = $state(false);
 
 	let lastPos = "";
 	$effect(() => {
@@ -38,6 +39,7 @@
 		if (key !== lastPos) {
 			lastPos = key;
 			selection = null;
+			collapsed = [];
 		}
 	});
 
@@ -59,6 +61,8 @@
 		return out;
 	});
 
+	const stackHolds = $derived(stack.some(({ item }) => holdsItems(item)));
+
 	function sameLayer(from: number, to: number) {
 		const items = tile?.items ?? [];
 		return from >= 0 && to >= 0 && !!items[from] && !!items[to] && layerRank(items[from]) === layerRank(items[to]);
@@ -74,14 +78,25 @@
 		return false;
 	}
 
-	function itemAt(index: number, path: number[]): TileItem | null {
+	function itemAt({ index, path }: ItemPath): TileItem | null {
 		if (!tile) return null;
 		let item: TileItem | null | undefined = index < 0 ? tile.ground : tile.items?.[index];
 		for (const contentIndex of path) item = item?.contents?.[contentIndex];
 		return item ?? null;
 	}
 
-	const current = $derived(selection ? itemAt(selection.index, selection.path) : null);
+	const holdsItems = (item: TileItem) =>
+		item.kind === "container" || item.kind === "depot" || !!item.contents?.length;
+
+	const selectedKey = $derived(selection ? pathKey(selection) : "");
+	const collapsedKeys = $derived(new Set(collapsed.map(pathKey)));
+
+	function toggleContents(at: ItemPath) {
+		const key = pathKey(at);
+		collapsed = collapsedKeys.has(key) ? collapsed.filter((other) => pathKey(other) !== key) : [...collapsed, at];
+	}
+
+	const current = $derived(selection ? itemAt(selection) : null);
 	const ref = $derived<ItemRef | null>(
 		selection && inspected ? { pos: inspected, index: selection.index, path: selection.path } : null,
 	);
@@ -91,34 +106,26 @@
 		if (itemRef) void edit((id) => MapService.UpdateItem(id, itemRef, changes));
 	}
 
-	function pick(index: number) {
-		selection = { index, path: [] };
-		if (inspected) void edit((id) => MapService.SelectItem(id, inspected, index, false));
+	function pick(at: ItemPath) {
+		selection = at;
+		const item = itemAt(at);
+		detailsOpen = !!item && (!!item.ext?.description || attrsOf(item).length > 0);
+		if (inspected && !at.path.length) void edit((id) => MapService.SelectItem(id, inspected, at.index, false));
 	}
 
-	async function removeSelected() {
-		const itemRef = ref;
-		if (!itemRef) return;
-		await edit((id) => MapService.RemoveItem(id, itemRef));
-		selection = null;
-	}
-
-	async function removeAt(index: number) {
+	async function remove(at: ItemPath) {
 		if (!inspected) return;
 		const pos = inspected;
-		await edit((id) => MapService.RemoveItem(id, { pos, index, path: [] }));
-		if (
-			selection &&
-			!selection.path.length &&
-			(selection.index === index || (index >= 0 && selection.index > index))
-		)
-			selection = selection.index === index ? null : { index: selection.index - 1, path: [] };
+		if (!(await edit((id) => MapService.RemoveItem(id, { pos, ...at })))) return;
+		selection = selection && afterRemoval(selection, at);
+		collapsed = collapsed.map((other) => afterRemoval(other, at)).filter((other) => other !== null);
 	}
 
 	async function move(index: number, to: number) {
 		if (!inspected || !tile || to < 0 || to >= (tile.items?.length ?? 0)) return;
-		await edit((id) => MapService.MoveItem(id, inspected, index, to));
-		if (selection?.index === index) selection = { index: to, path: [] };
+		if (!(await edit((id) => MapService.MoveItem(id, inspected, index, to)))) return;
+		selection = selection && afterMove(selection, index, to);
+		collapsed = collapsed.map((other) => afterMove(other, index, to));
 	}
 
 	// Dragging a row changes the stack order within its layer. Rows are top
@@ -148,17 +155,14 @@
 	}
 
 	async function addItem(id: number) {
-		addId = 0;
 		if (!inspected || !map.items?.has(id)) return;
 		await edit((mapId) => MapService.AddItem(mapId, inspected, id));
 	}
 
-	let contentId = $state(0);
-	async function addContent(id: number) {
-		contentId = 0;
-		const itemRef = ref;
-		if (!itemRef || !map.items?.has(id)) return;
-		await edit((mapId) => MapService.AddToContainer(mapId, itemRef, id));
+	async function addContent(at: ItemPath, id: number) {
+		if (!inspected || !map.items?.has(id)) return;
+		const pos = inspected;
+		await edit((mapId) => MapService.AddToContainer(mapId, { pos, ...at }, id));
 	}
 
 	function pickDest() {
@@ -201,6 +205,75 @@
 	]);
 </script>
 
+<!-- The picker adds at once, so it stays empty for the next item. -->
+{#snippet adder(placeholder: string, add: (id: number) => void)}
+	<div class="add">
+		<ItemPicker bind:value={() => 0, () => {}} showIcon={false} {placeholder} onchange={add} />
+	</div>
+{/snippet}
+
+{#snippet row(item: TileItem, at: ItemPath, gutter: boolean)}
+	{@const layer = at.index >= 0 && !at.path.length ? LAYER_LABEL[item.topOrder] : undefined}
+	{@const folded = collapsedKeys.has(pathKey(at))}
+	{#if holdsItems(item)}
+		<button
+			class="fold"
+			class:folded
+			aria-expanded={!folded}
+			title={folded ? "Show the contents" : "Hide the contents"}
+			onclick={() => toggleContents(at)}><Icon name="chevronDown" size={12} /></button
+		>
+	{:else if gutter}<span class="fold"></span>{/if}
+	<button
+		class="pickbtn"
+		title="{item.name} · server id {item.id}, client id {item.clientId} · double-click to use it as a raw item"
+		onclick={() => pick(at)}
+		ondblclick={() => selectBrush({ kind: "raw", item: item.id, look: item.id, label: item.name })}
+		onkeydown={(event) => {
+			// Del elsewhere removes the map selection, which would be the whole container.
+			if (event.key !== "Delete" || !at.path.length) return;
+			event.stopPropagation();
+			void remove(at);
+		}}
+	>
+		<span class="t-slot" class:small={at.path.length > 0}
+			><ItemIcon id={item.id} size={at.path.length ? 22 : 32} /></span
+		>
+		<span class="nm">
+			<span class="n"
+				>{item.name}{#if layer}<span
+						class="layer"
+						title="The client always draws {layer} items in their own layer, whatever the order in the map"
+						>{layer}</span
+					>{/if}</span
+			>
+			<span class="d">
+				{item.id}{#if item.subtype}{` · ${item.kind === "fluid" ? "fluid" : "count"} ${item.subtype}`}{/if}{#if item.ext?.actionId}{` · aid ${item.ext.actionId}`}{/if}{#if item.ext?.uniqueId}{` · uid ${item.ext.uniqueId}`}{/if}{#if item.ext?.dest}{` · → ${fmtPos(item.ext.dest)}`}{/if}{#if item.contents?.length}{` · ${item.contents.length} inside`}{/if}{#if item.brush}{` · ${item.brush}`}{/if}
+			</span>
+		</span>
+	</button>
+	<button class="t-icon-btn danger del" title="Remove {item.name}" onclick={() => remove(at)}
+		><Icon name="trash" /></button
+	>
+{/snippet}
+
+{#snippet contents(container: TileItem, at: ItemPath)}
+	{#if holdsItems(container) && !collapsedKeys.has(pathKey(at))}
+		{@const items = container.contents ?? []}
+		{@const gutter = items.some(holdsItems)}
+		<div class="inside">
+			{#each items as item, contentIndex}
+				{@const itemPath = { index: at.index, path: [...at.path, contentIndex] }}
+				<div class="it" class:on={selectedKey === pathKey(itemPath)}>
+					{@render row(item, itemPath, gutter)}
+				</div>
+				{@render contents(item, itemPath)}
+			{/each}
+			{@render adder(`Put in ${container.name}…`, (id) => addContent(at, id))}
+		</div>
+	{/if}
+{/snippet}
+
 {#if !inspected}
 	<div class="none t-label">Click a tile with the selection tool (S) to see and edit everything on it.</div>
 {:else if !tile}
@@ -225,13 +298,13 @@
 					>{/each}
 			</div>
 		{/if}
-		<div class="t-label sect">Items (top first)</div>
 		<div class="stack t-panel">
 			{#each stack as { item, index } (index)}
+				{@const at = { index, path: [] }}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					class="it"
-					class:on={selection?.index === index && !selection.path.length}
+					class:on={selectedKey === pathKey(at)}
 					class:selected={item.selected}
 					class:dragging={dragFrom === index}
 					class:dropabove={dropAt?.index === index && dropAt.above}
@@ -249,48 +322,25 @@
 					ondrop={(event) => (event.preventDefault(), drop())}
 					ondragend={() => (dragFrom = dropAt = null)}
 				>
-					<button
-						class="pickbtn"
-						title="{item.name} · server id {item.id}, client id {item.clientId} · double-click to use it as a raw item"
-						onclick={() => pick(index)}
-						ondblclick={() => selectBrush({ kind: "raw", item: item.id, look: item.id, label: item.name })}
-					>
-						<span class="t-slot"><ItemIcon id={item.id} /></span>
-						<span class="nm">
-							<span class="n"
-								>{item.name}{#if index >= 0 && LAYER_LABEL[item.topOrder]}<span
-										class="layer"
-										title="The client always draws {LAYER_LABEL[
-											item.topOrder
-										]} items in their own layer, whatever the order in the map"
-										>{LAYER_LABEL[item.topOrder]}</span
-									>{/if}</span
-							>
-							<span class="d">
-								{item.id}{#if item.subtype}{` · ${item.kind === "fluid" ? "fluid" : "count"} ${item.subtype}`}{/if}{#if item.ext?.actionId}{` · aid ${item.ext.actionId}`}{/if}{#if item.ext?.uniqueId}{` · uid ${item.ext.uniqueId}`}{/if}{#if item.ext?.dest}{` · → ${fmtPos(item.ext.dest)}`}{/if}{#if item.contents?.length}{` · ${item.contents.length} inside`}{/if}{#if item.brush}{` · ${item.brush}`}{/if}
-							</span>
-						</span>
-					</button>
-					<button class="t-icon-btn danger del" title="Remove {item.name}" onclick={() => removeAt(index)}
-						><Icon name="trash" /></button
-					>
+					{@render row(item, at, stackHolds)}
 				</div>
+				{@render contents(item, at)}
 			{:else}
 				<div class="t-label empty">Empty tile</div>
 			{/each}
 		</div>
-		<div class="add">
-			<ItemPicker bind:value={addId} placeholder="Add item: name or id…" onchange={addItem} />
-		</div>
+		{@render adder("Add item to tile: name or id…", addItem)}
 
 		{#if current && selection}
 			{@const item = current}
+			{@const container = selection.path.length
+				? itemAt({ index: selection.index, path: selection.path.slice(0, -1) })
+				: null}
 			<div class="t-sep"></div>
 			<div class="props">
 				<div class="row head">
-					<span class="t-slot"><ItemIcon id={item.id} /></span>
 					<span class="grow title"
-						>{item.name}{#if selection.path.length}<span class="t-label"> (in container)</span>{/if}</span
+						>{item.name}{#if container}<span class="t-label">{` in ${container.name}`}</span>{/if}</span
 					>
 					{#if item.rotateTo}<button
 							class="t-icon-btn"
@@ -322,9 +372,6 @@
 							><Icon name="pencil" /></button
 						>
 					{/if}
-					<button class="t-icon-btn danger" title="Remove (Del)" onclick={removeSelected}
-						><Icon name="trash" /></button
-					>
 				</div>
 				<div class="grid2">
 					<label
@@ -430,54 +477,19 @@
 							onchange={(event) => patch({ text: event.currentTarget.value })}></textarea></label
 					>
 				{/if}
-				<label class="col"
-					>Description<input
-						class="t-input"
-						value={item.ext?.description ?? ""}
-						onchange={(event) => patch({ description: event.currentTarget.value })}
-					/></label
-				>
-				{#if item.kind === "container" || item.kind === "depot" || item.contents?.length}
-					<div class="t-label sect">Contents</div>
-					<div class="contents t-panel">
-						{#each item.contents ?? [] as content, contentIndex}
-							<div class="it">
-								<button
-									class="pickbtn"
-									onclick={() =>
-										(selection = {
-											index: selection!.index,
-											path: [...selection!.path, contentIndex],
-										})}
-								>
-									<span class="t-slot"><ItemIcon id={content.id} /></span>
-									<span class="nm"
-										><span class="n">{content.name}</span><span class="d"
-											>{content.id}{content.subtype ? ` · ${content.subtype}` : ""}{content
-												.contents?.length
-												? ` · ${content.contents.length} inside`
-												: ""}</span
-										></span
-									>
-								</button>
-							</div>
-						{:else}
-							<div class="t-label empty">Empty</div>
-						{/each}
-					</div>
-					<div class="add">
-						<ItemPicker bind:value={contentId} placeholder="Put item: name or id…" onchange={addContent} />
-					</div>
-				{/if}
-				{#if selection.path.length}
-					<button
-						class="t-btn back"
-						onclick={() => (selection = { index: selection!.index, path: selection!.path.slice(0, -1) })}
-						>Back to the container</button
+				<details class="attrs" bind:open={detailsOpen}>
+					<summary class="t-label"
+						>Description, custom attributes{attrsOf(item).length
+							? ` (${attrsOf(item).length})`
+							: ""}</summary
 					>
-				{/if}
-				<details class="attrs">
-					<summary class="t-label">Custom attributes ({attrsOf(item).length})</summary>
+					<label class="col"
+						>Description<input
+							class="t-input"
+							value={item.ext?.description ?? ""}
+							onchange={(event) => patch({ description: event.currentTarget.value })}
+						/></label
+					>
 					{#each attrsOf(item) as attribute, attributeIndex}
 						<div class="row attr">
 							<input
@@ -638,13 +650,9 @@
 		<div class="t-sep"></div>
 		<div class="flags">
 			{#each [[TILE_FLAGS.pz, "PZ"], [TILE_FLAGS.noPvp, "No PvP"], [TILE_FLAGS.noLogout, "No logout"], [TILE_FLAGS.pvpZone, "PvP zone"]] as [bit, label]}
-				<label class="row"
-					><input
-						class="t-check"
-						type="checkbox"
-						checked={(tile.flags & (bit as number)) !== 0}
-						onchange={(event) => setFlag(bit as number, event.currentTarget.checked)}
-					/>{label}</label
+				{@const on = (tile.flags & (bit as number)) !== 0}
+				<button class="t-btn" class:on aria-pressed={on} onclick={() => setFlag(bit as number, !on)}
+					>{label}</button
 				>
 			{/each}
 		</div>
@@ -678,10 +686,6 @@
 				onclick={() => inspected && edit((id) => MapService.SelectTiles(id, [inspected!], false))}
 				>Select tile</button
 			>
-			<span class="grow"></span>
-			<button class="t-icon-btn" title="Close" onclick={() => mapCommands.inspect(null)}
-				><Icon name="close" /></button
-			>
 		</div>
 		{#if tile.modified}<div class="t-label mod">Changed since the map was saved</div>{/if}
 	</div>
@@ -704,13 +708,12 @@
 	.sect {
 		padding: 2px 2px 0;
 	}
-	.stack,
-	.contents {
+	.stack {
 		padding: 2px;
 		display: flex;
 		flex-direction: column;
 		gap: 1px;
-		max-height: 210px;
+		max-height: 320px;
 		overflow-y: auto;
 		flex: none;
 	}
@@ -773,16 +776,44 @@
 	.del {
 		flex: none;
 		margin-right: 2px;
-		color: #fff;
-		border-width: 3px;
-		border-image: url("../../assets/ui/btn-danger-idle.png") 3 fill / 3px stretch;
-	}
-	.del:active:not(:disabled) {
-		border-image-source: url("../../assets/ui/btn-danger-pressed.png");
 	}
 	.del :global(svg) {
 		width: 12px;
 		height: 12px;
+	}
+	.fold {
+		flex: none;
+		width: 14px;
+		align-self: stretch;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		background: none;
+		border: 0;
+		color: var(--text-dim);
+	}
+	button.fold {
+		cursor: pointer;
+	}
+	button.fold:hover {
+		color: var(--text-bright);
+	}
+	.folded :global(svg) {
+		transform: rotate(-90deg);
+	}
+	.small {
+		width: 24px;
+		height: 24px;
+		background-size: 24px 24px;
+	}
+	.inside {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		margin: 0 0 3px 7px;
+		padding-left: 5px;
+		border-left: 1px solid #ffffff2b;
 	}
 	.empty {
 		padding: 6px;
@@ -832,12 +863,12 @@
 	.dest .t-label {
 		flex: none;
 	}
-	.back {
-		align-self: flex-start;
-	}
 	.attrs summary {
 		cursor: pointer;
 		padding: 2px;
+	}
+	.attrs .t-btn {
+		margin-top: 4px;
 	}
 	.attr .key {
 		width: 70px;
@@ -854,9 +885,16 @@
 		width: 48px;
 	}
 	.flags {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 2px 8px;
+		display: flex;
+		gap: 2px;
+	}
+	.flags .t-btn {
+		flex: 1 1 auto;
+		min-width: 0;
+		padding: 0 2px;
+	}
+	.flags .on {
+		color: var(--gold);
 	}
 	.foot {
 		margin-top: 2px;

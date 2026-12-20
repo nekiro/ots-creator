@@ -9,12 +9,15 @@
 		value = $bindable(0),
 		placeholder = "Item name or id…",
 		width = 0,
+		showIcon = true,
 		onchange,
 		oncreature,
 	}: {
 		value?: number;
 		placeholder?: string;
 		width?: number;
+		/** Hide the slot with the chosen item where picking acts at once and nothing stays chosen. */
+		showIcon?: boolean;
 		onchange?: (id: number) => void;
 		/** Set to also suggest the creatures of the library; picking one calls it. */
 		oncreature?: (creature: CreatureType) => void;
@@ -99,7 +102,7 @@
 />
 
 <span class="ipick" style={width ? `width:${width}px` : ""}>
-	<span class="t-slot sm"><ItemIcon id={value} size={28} /></span>
+	{#if showIcon}<span class="t-slot sm"><ItemIcon id={value} size={28} /></span>{/if}
 	<span class="col grow">
 		<input
 			bind:this={input}
