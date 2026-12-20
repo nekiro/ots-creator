@@ -278,7 +278,7 @@ const CATEGORY_FLAGS: Record<number, ReadonlySet<string>> = {
 		"reverseAddonsSouth",
 		"reverseAddonsWest",
 	]),
-	3: new Set(["hasLight", "hasOffset", "animateAlways", "topEffect"]),
+	3: new Set(["onBottom", "hasLight", "hasOffset", "animateAlways", "topEffect"]),
 	4: new Set(["hasLight", "hasOffset"]),
 };
 

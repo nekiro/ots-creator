@@ -10,6 +10,8 @@ describe("flagVisible", () => {
 		expect(flagVisible("hasBones", 2, false)).toBe(true);
 		expect(flagVisible("hasLight", 4, false)).toBe(true);
 		expect(flagVisible("topEffect", 3, false)).toBe(true);
+		expect(flagVisible("onBottom", 3, false)).toBe(true);
+		expect(flagVisible("onBottom", 4, false)).toBe(false);
 		expect(flagVisible("topEffect", 4, false)).toBe(false);
 	});
 
