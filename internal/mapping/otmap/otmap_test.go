@@ -242,3 +242,39 @@ func TestCustomAttributesFile(t *testing.T) {
 		t.Fatalf("raw attributes %v, want %v", raw, ground.Ext.Raw)
 	}
 }
+
+// Only header version 0 stores the count of stackables as a bare byte after
+// the id. Every version is saved as OTBMVersion.
+func TestHeaderVersions(t *testing.T) {
+	const (
+		bareCount = "\x25"
+		attrs     = "\x04\xe8\x03" // action id 1000
+	)
+	items := testItems()
+	for version, count := range map[byte]string{0: bareCount, 1: "\x0f\x25", 2: "\x0f\x25", 3: "\x0f\x25", 4: "\x0f\x25"} {
+		data := "OTBM\xfe\x00" + string([]byte{version, 0, 0, 0}) + "\x00\x01\x00\x01" + "\x03\x00\x00\x00\x39\x00\x00\x00" +
+			"\xfe\x02" + "\xfe\x04\x00\x00\x00\x00\x07" + "\xfe\x05\x0a\x0a\x09\x64\x00" +
+			"\xfe\x06\x64\x08" + count + attrs + "\xff" +
+			"\xff\xff\xff\xff"
+		got, warns, err := ReadOTBM([]byte(data), items, Format{})
+		if err != nil || len(warns) > 0 {
+			t.Errorf("version %d: %v %v", version, err, warns)
+			continue
+		}
+		want := []Item{{ID: 2148, Subtype: 37, Ext: &ItemExt{ActionID: 1000}}}
+		if tile := got.Tile(Position{10, 10, 7}); tile.Ground.ID != 100 || !reflect.DeepEqual(tile.Items, want) {
+			t.Errorf("version %d: tile %+v", version, tile)
+		}
+		saved, err := EncodeOTBM(got, items, Format{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved[6] != byte(OTBMVersion) {
+			t.Errorf("version %d saved as %d", version, saved[6])
+		}
+		again, warns, err := ReadOTBM(saved, items, Format{})
+		if err != nil || len(warns) > 0 || !reflect.DeepEqual(again.Tile(Position{10, 10, 7}).Items, want) {
+			t.Errorf("version %d: saved map read as %+v (%v %v)", version, again.Tile(Position{10, 10, 7}), err, warns)
+		}
+	}
+}

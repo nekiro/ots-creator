@@ -245,10 +245,11 @@ func (r *reader) place(tile *Tile, item Item) {
 	tile.Items = append(tile.Items, item)
 }
 
-// hasCountByte reports whether a compact item has a count byte: OTBM 1
-// stores one for stackables and fluids.
+// hasCountByte reports whether a count byte follows the id of an item:
+// header version 0 (RME calls it OTBM 1) stores one for stackables and
+// fluids, later versions use attrCount.
 func (r *reader) hasCountByte(id uint16) bool {
-	if r.version > 1 {
+	if r.version > 0 {
 		return false
 	}
 	itemType := r.items.Get(id)

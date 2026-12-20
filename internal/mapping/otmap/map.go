@@ -20,8 +20,8 @@ const (
 )
 
 // OTBMVersion is the only OTBM version the editor writes: version 2, which
-// servers load (they reject newer ones). Files of versions 1 to 4 are
-// read and saved as version 2. Waypoints are written too: servers read them
+// servers load (they reject newer ones). Files of header versions 0
+// to 4 are read and saved as version 2. Waypoints are written too: servers read them
 // in any version.
 const OTBMVersion uint32 = 2
 

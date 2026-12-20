@@ -3,7 +3,7 @@
 Switch between **Objects** and **Map** at the top left. Maps are drawn with the sprites of
 the open client; object changes show after **Reload from client**.
 
-- **Files:** OTBM versions 1 to 4 open and are saved as version 2 (what servers load), with
+- **Files:** OTBM versions 0 to 4 open and are saved as version 2 (what servers load), with
   houses, spawns (one file, or separate monster and NPC files), zones, towns and
   waypoints. The text format [OTMAP](otmap.md) holds the same data
   in files that git can diff and merge. A map is saved in the format it was opened in;
