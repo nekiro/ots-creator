@@ -355,3 +355,77 @@ func TestApplyXMLTypes(t *testing.T) {
 		t.Fatal("broken xml parsed")
 	}
 }
+
+// Signs, graves and monuments only carry the distance read flag.
+func TestDistanceReadIsReadable(t *testing.T) {
+	data := writeOTB(t, []struct {
+		group          Group
+		flags          uint32
+		server, client uint16
+		top            uint8
+	}{{GroupNone, itemsotb.FlagAllowDistanceRead, 1429, 2012, 0}})
+	db, err := ParseOTB(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sign := db.Get(1429); sign.Flags != FlagReadable {
+		t.Fatalf("sign = %+v", sign)
+	}
+}
+
+func TestApplyClientTextFlags(t *testing.T) {
+	book, sign := &Type{ID: 1, ClientID: 11}, &Type{ID: 2, ClientID: 12}
+	bookThing, signThing := thing.New(11, thing.CategoryItem), thing.New(12, thing.CategoryItem)
+	bookThing.Props.Writable = true
+	signThing.Props.WritableOnce = true
+	NewDB(ModeOTB, []*Type{book, sign}).ApplyClient(fakeSource{11: bookThing, 12: signThing})
+	if book.Flags != FlagWritable|FlagReadable || sign.Flags != FlagReadable {
+		t.Fatalf("book %b sign %b", book.Flags, sign.Flags)
+	}
+}
+
+func TestApplyXMLTextFlags(t *testing.T) {
+	const both = FlagWritable | FlagReadable
+	cases := []struct {
+		key, value string
+		start      Flags
+		want       Flags
+	}{
+		{"allowDistRead", "1", 0, FlagReadable},
+		{"allowDistRead", "true", 0, FlagReadable},
+		{"allowDistRead", "0", 0, 0},
+		{"allowDistRead", "0", FlagReadable, FlagReadable},
+		{"maxTextLen", "255", 0, FlagReadable},
+		{"maxTextLength", "255", 0, FlagReadable},
+		{"maxTextLen", "0", 0, 0},
+		{"readable", "true", 0, FlagReadable},
+		{"readable", "0", FlagReadable, 0},
+		{"writeable", "1", 0, both},
+		{"writeable", "0", 0, 0},
+		{"writeable", "false", both, FlagReadable},
+	}
+	for _, test := range cases {
+		db := NewDB(ModeOTB, []*Type{{ID: 1, Flags: test.start}})
+		xmlData := `<items><item id="1"><attribute key="` + test.key + `" value="` + test.value + `"/></item></items>`
+		if err := db.ApplyXML([]byte(xmlData)); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.Get(1).Flags; got != test.want {
+			t.Errorf("%s=%s on %b: flags %b, want %b", test.key, test.value, test.start, got, test.want)
+		}
+	}
+}
+
+func TestApplyXMLEncodings(t *testing.T) {
+	for name, pepper := range map[string]string{"latin-1": "jalape\xf1o", "utf-8": "jalapeño"} {
+		db := NewDB(ModeOTB, []*Type{{ID: 1}, {ID: 2}})
+		xmlData := `<?xml version="1.0" encoding="iso-8859-1"?><items><item id="1" name="` + pepper +
+			`"/><item id="2" name="after"/></items>`
+		if err := db.ApplyXML([]byte(xmlData)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if db.Get(1).Name != "jalapeño" || db.Get(2).Name != "after" {
+			t.Errorf("%s: names %q %q", name, db.Get(1).Name, db.Get(2).Name)
+		}
+	}
+}

@@ -8,6 +8,9 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/nekiro/ots-creator/internal/formats/binio"
 )
 
 var ErrNoItems = errors.New("items.xml: no <items> element")
@@ -15,6 +18,11 @@ var ErrNoItems = errors.New("items.xml: no <items> element")
 // ApplyXML reads names and types from an items.xml. Ids are server ids
 // (client ids in ModeClient). Ids missing from the database are skipped.
 func (db *DB) ApplyXML(data []byte) error {
+	// The declared encoding is often wrong, so the bytes decide: anything
+	// that is not UTF-8 is read as Latin-1.
+	if !utf8.Valid(data) {
+		data = []byte(binio.DecodeLatin1(data))
+	}
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	decoder.Strict = false
 	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
@@ -126,8 +134,29 @@ func applyXMLAttr(itemType *Type, key, value string) {
 	case "corpsetype":
 		itemType.Flags |= FlagCorpse
 	case "writeable", "writable":
-		itemType.Flags |= FlagWritable | FlagReadable
+		if xmlBool(value) {
+			itemType.Flags |= FlagWritable | FlagReadable
+		} else {
+			itemType.Flags &^= FlagWritable
+		}
 	case "readable":
-		itemType.Flags |= FlagReadable
+		if xmlBool(value) {
+			itemType.Flags |= FlagReadable
+		} else {
+			itemType.Flags &^= FlagReadable
+		}
+	case "allowdistread":
+		if xmlBool(value) {
+			itemType.Flags |= FlagReadable
+		}
+	case "maxtextlen", "maxtextlength":
+		if length, _ := strconv.ParseUint(value, 10, 16); length > 0 {
+			itemType.Flags |= FlagReadable
+		}
 	}
+}
+
+// xmlBool reads a boolean like the servers do: 1, true or yes.
+func xmlBool(value string) bool {
+	return value != "" && strings.ContainsRune("1tTyY", rune(value[0]))
 }
