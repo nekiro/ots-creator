@@ -20,6 +20,7 @@ import { panTiles, startPosition, stepZoom, zoomAround } from "./camera";
 import {
 	applyChange,
 	edit,
+	editsSettled,
 	loadMapData,
 	map,
 	refreshTile,
@@ -35,6 +36,14 @@ const MAPS = [{ name: "Maps (*.otbm, *.otmap)", pattern: "*.otbm;*.otmap" }, OTB
 const isOTMAP = (name: string) => /\.otmap$/i.test(name);
 /** Quick map tools finish before their progress window would show. */
 const TOOL_PROGRESS_DELAY_MS = 250;
+
+/** Sends the text being typed in a field as its edit, and keeps the focus there. */
+function commitTypedText(): void {
+	const field = document.activeElement;
+	if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+	field.blur();
+	field.focus({ preventScroll: true });
+}
 
 export function spriteSize(): number {
 	return app.project?.info.features.spriteSize || 32;
@@ -251,6 +260,8 @@ export const mapCommands = {
 	async save(as = false): Promise<boolean> {
 		const active = map.active;
 		if (!active) return false;
+		commitTypedText();
+		await editsSettled();
 		let path = active.path;
 		if (as || !path) {
 			// The format follows the extension; the map's own format is offered first.

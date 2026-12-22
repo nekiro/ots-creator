@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBrushActive, map, selectBrush, setCam, warningCount } from "./state.svelte";
+import { edit, editsSettled, isBrushActive, map, selectBrush, setCam, warningCount } from "./state.svelte";
 
 describe("warningCount", () => {
 	it("counts listed warnings and the ones summed up", () => {
@@ -33,5 +33,21 @@ describe("selectBrush", () => {
 		const before = map.recentBrushes.length;
 		selectBrush({ kind: "raw", label: "nothing" });
 		expect(map.recentBrushes).toHaveLength(before);
+	});
+});
+
+describe("editsSettled", () => {
+	it("waits for edits still on their way, also failing ones", async () => {
+		map.activeId = 77;
+		let fail = (_reason: Error) => {};
+		const sent = edit(() => new Promise((_, reject) => (fail = reject)));
+		let settled = false;
+		const waiting = editsSettled().then(() => (settled = true));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(settled).toBe(false);
+		fail(new Error("refused"));
+		await waiting;
+		expect(await sent).toBeNull();
+		map.activeId = null;
 	});
 });

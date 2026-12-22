@@ -216,16 +216,28 @@ export function applyChange(id: number, change: MapChange | null | undefined): v
 	if (map.inspect && id === map.activeId) void refreshTile();
 }
 
+const pendingEdits = new Set<Promise<MapChange>>();
+
+/** Waits until the backend has answered every edit sent so far. */
+export async function editsSettled(): Promise<void> {
+	await Promise.allSettled(pendingEdits);
+}
+
 export async function edit(call: (id: number) => Promise<MapChange>): Promise<MapChange | null> {
 	const id = map.activeId;
 	if (id === null) return null;
+	let pending: Promise<MapChange> | undefined;
 	try {
-		const change = await call(id);
+		pending = call(id);
+		pendingEdits.add(pending);
+		const change = await pending;
 		applyChange(id, change);
 		return change;
 	} catch (err) {
 		toast(errorMessage(err), "error");
 		return null;
+	} finally {
+		if (pending) pendingEdits.delete(pending);
 	}
 }
 

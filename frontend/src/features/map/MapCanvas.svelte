@@ -361,6 +361,8 @@
 
 	function onpointerdown(event: PointerEvent) {
 		if (map.activeId === null) return;
+		// Leave text fields first: an unsaved edit must reach its item before another tile is inspected.
+		(document.activeElement as HTMLElement | null)?.blur();
 		canvas!.setPointerCapture(event.pointerId);
 		readModifiers(event);
 		if (completion && event.button === 0) setCompletion(null);
